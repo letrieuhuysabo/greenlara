@@ -910,6 +910,7 @@ document.addEventListener("click", function() {
 const firebaseConfig = {
   apiKey: "AIzaSyDUXGoGLD-H-vVX013cwn8EEkL0Xp4LKRU",
   authDomain: "greenlara-69bf5.firebaseapp.com",
+  databaseURL: "https://greenlara-69bf5-default-rtdb.firebaseio.com/",
   projectId: "greenlara-69bf5",
   storageBucket: "greenlara-69bf5.firebasestorage.app",
   messagingSenderId: "998835137206",
