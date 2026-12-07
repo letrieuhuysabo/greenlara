@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GreenLara Warehouse Workstation</title>
+
+<!-- CSS MODULES -->
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/print-station.css">
+<link rel="stylesheet" href="css/audit-station.css">
+
+<!-- DYNAMIC PRINT STYLESHEET (Tự động chuyển đổi khổ in 50x30mm / 152.4x101.6mm) -->
+<style id="dynamic-print-style"></style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <!-- =================================================
+         HEADER BAR
+    ================================================== -->
+    <header class="header-bar">
+        <div class="brand-block">
+            <div class="brand-title-row">
+                <div class="brand-logo-mark">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+                </div>
+                <h1>GREENLARA WAREHOUSE</h1>
+                <span class="version-pill">WORKSTATION</span>
+            </div>
+            <div class="sub-row">
+                <em class="brand-credit" contenteditable="false" draggable="false">Product by Duong Duy - Technical Specialist</em>
+            </div>
+        </div>
+
+        <nav class="station-nav" role="tablist">
+            <button id="nav-print" class="station-btn active" onclick="switchStation('print')">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                Trạm In Tem Nhãn
+            </button>
+            <button id="nav-audit" class="station-btn" onclick="switchStation('audit')">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+                Trạm Kiểm Kê Kho
+            </button>
+        </nav>
+    </header>
+
+
+    <!-- =================================================
+         STATION A: TRẠM IN TEM NHÃN (2 CỘT)
+    ================================================== -->
+    <main id="station-print" class="print-station-grid">
+
+        <!-- CỘT TRÁI: ĐIỀU KHIỂN -->
+        <section class="panel form-panel">
+            <div class="panel-header">
+                <h2 class="panel-title">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                    Cấu Hình Tem In
+                </h2>
+            </div>
+
+            <!-- Nhập SKU 1 lần duy nhất -->
+            <div id="sharedSkuInputWrap" class="field-group">
+                <div class="field-label">
+                    <span>Mã SKU sản phẩm</span>
+                    <span class="mono" style="font-size: 11px; color: var(--text-muted);">7 KÝ TỰ</span>
+                </div>
+                <input
+                    id="sharedSku"
+                    class="mono"
+                    placeholder="VD: STS1500, XTN8100..."
+                    maxlength="7"
+                    autocomplete="off"
+                    style="font-weight: 700; font-size: 15.5px; letter-spacing: 0.5px;"
+                >
+            </div>
+
+            <!-- Thẻ nhận diện thông số SKU -->
+            <div id="sharedSkuCard" class="sku-identity-card">
+                <div class="sku-identity-top">
+                    <span class="sku-identity-label">Thông số sản phẩm</span>
+                    <span id="sharedSkuState" class="sku-status-pill">Chờ nhập mã</span>
+                </div>
+                <div class="sku-specs-row">
+                    <div class="spec-box">
+                        <span class="spec-box-key">Phân loại</span>
+                        <span class="spec-box-val" id="chipLine1">—</span>
+                    </div>
+                    <div class="spec-box">
+                        <span class="spec-box-key">Màu da</span>
+                        <span class="spec-box-val" id="chipLine2">—</span>
+                    </div>
+                    <div class="spec-box">
+                        <span class="spec-box-key">Kích thước</span>
+                        <span class="spec-box-val" id="chipLine3">—</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chọn quy cách tem -->
+            <div class="field-group">
+                <div class="field-label"><span>Quy cách tem nhãn</span></div>
+                <div class="label-type-grid">
+                    <div id="cardTypeSingle" class="ltype-card active" onclick="selectPrintLabelType('single')">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                        <span class="ltype-title">Tem Lẻ</span>
+                        <span class="ltype-sub">50×30mm</span>
+                    </div>
+                    <div id="cardTypeBox" class="ltype-card" onclick="selectPrintLabelType('box')">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/></svg>
+                        <span class="ltype-title">QR Box</span>
+                        <span class="ltype-sub">4 tem / 1 tem</span>
+                    </div>
+                    <div id="cardTypeA6" class="ltype-card" onclick="selectPrintLabelType('a6')">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="6" y1="10" x2="18" y2="10"/><line x1="6" y1="14" x2="14" y2="14"/></svg>
+                        <span class="ltype-title">Nhãn Hộp</span>
+                        <span class="ltype-sub">152×102mm</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cấu hình Tem Lẻ & QR Box -->
+            <div id="configThermalFields" class="field-group">
+                <div id="boxLayoutWrap" style="display: none; margin-bottom: 12px;">
+                    <div class="field-label"><span>Khổ giấy in QR Box</span></div>
+                    <select id="boxPaperLayout" onchange="updateBoxLayoutMode()">
+                        <option value="grid4">4 tem phủ kín tờ 6×4 inch (152,4 × 101,6 mm)</option>
+                        <option value="single50">Tem nhiệt rời 50 × 30 mm (1 tem / nhãn)</option>
+                    </select>
+                </div>
+
+                <div class="two-col">
+                    <div>
+                        <div class="field-label"><span id="thermalQtyLabel">Số lượng tem</span></div>
+                        <input id="thermalPrintQty" class="num-tabular" type="number" min="1" max="500" value="1">
+                    </div>
+
+                    <div id="boxPackSizeField" style="display: none;">
+                        <div class="field-label"><span style="color: var(--accent-primary);">SL miếng / Box</span></div>
+                        <input id="boxPackSize" class="num-tabular" type="number" min="1" max="9999" value="50">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cấu hình Nhãn Hộp A6 Ngang (Chỉ Trang 1) -->
+            <div id="configA6Fields" class="field-group" style="display: none;">
+                <div class="two-col" style="margin-bottom: 12px;">
+                    <div>
+                        <div class="field-label"><span>Thương hiệu</span></div>
+                        <select id="a6Brand" onchange="clearPreviewSheet()">
+                            <option value="SA">SA</option>
+                            <option value="BE">BE</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <div class="field-label"><span>Số lượng (SL)</span></div>
+                        <input id="a6ItemQty" class="num-tabular" type="number" min="1" max="99999" value="200">
+                    </div>
+                </div>
+
+                <div>
+                    <div class="field-label"><span>Số tờ nhãn hộp cần in</span></div>
+                    <input id="a6PrintCopies" class="num-tabular" type="number" min="1" max="100" value="1">
+                </div>
+            </div>
+
+            <div class="btn-group">
+                <button class="btn btn-primary" onclick="generateLabels()">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                    Tạo Xem Trước
+                </button>
+                <button class="btn btn-accent" onclick="executePrint()">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                    In Tem Ngay
+                </button>
+            </div>
+
+            <div class="footer-hint" id="printStationHint">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                <span>Khổ giấy: Tem nhiệt 50 × 30 mm • QR 18 × 18 mm</span>
+            </div>
+        </section>
+
+        <!-- CỘT PHẢI: BÀN CẮT KỸ THUẬT XEM TRƯỚC -->
+        <section class="panel">
+            <div class="panel-header">
+                <h2 class="panel-title">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <span id="previewHeaderTitle">Xem trước</span>
+                </h2>
+                <div id="qrProgress" class="qr-progress-box" aria-live="polite">
+                    <span id="qrProgressText">Đang tải QR: 0/0</span>
+                </div>
+            </div>
+
+            <div class="preview-wrap">
+                <div id="sheet" class="sheet">
+                    <div class="empty-preview-state">
+                        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+                        <p>Nhập mã SKU bên trái và bấm <b>Tạo Xem Trước</b> để kiểm tra bố cục tem trước khi in.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+
+    <!-- =================================================
+         STATION B: TRẠM KIỂM KÊ KHO (2 TẦNG + 2 CỘT)
+    ================================================== -->
+    <main id="station-audit" class="audit-station-shell" style="display: none;">
+
+        <!-- TẦNG 1: THANH THIẾT LẬP CA KIỂM KÊ -->
+        <section class="audit-setup-bar">
+            <div class="setup-bar-left">
+                <span class="audit-config-title" style="margin-right: 2px;">Dữ liệu ca:</span>
+                <button type="button" class="mini-btn" onclick="document.getElementById('auditFileInput').click()">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    Tải File
+                </button>
+                <button type="button" class="mini-btn" onclick="openPasteImportModal()">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    Dán Số Liệu
+                </button>
+                <input type="file" id="auditFileInput" accept=".csv,.txt,.tsv" style="display: none;" onchange="handleAuditFileUpload(event)">
+                <span id="importedSkuCountBadge" class="version-pill num-tabular">0 dòng file</span>
+
+                <div class="setup-divider"></div>
+
+                <!-- Popover danh sách Nhãn Hộp đã quét trước -->
+                <div class="prebox-popover-wrap">
+                    <button type="button" class="mini-btn" onclick="togglePreBoxPopover(event)">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                        <span>Nhãn Hộp (<span id="preBoxBrandFilterLbl">ALL</span>):</span>
+                        <b id="boxBatchTotalBadge" class="num-tabular" style="color: var(--accent-primary);">0 hộp • 0 miếng</b>
+                    </button>
+                    <div id="preBoxPopover" class="prebox-popover" onclick="event.stopPropagation()">
+                        <div class="box-batch-header">
+                            <span class="audit-config-title">Danh sách Nhãn Hộp đã quét QR</span>
+                            <button type="button" class="icon-del-btn" onclick="closePreBoxPopover()" title="Đóng">✕</button>
+                        </div>
+                        <div id="preBoxChipsList" class="box-batch-chips"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="setup-bar-right">
+                <span class="audit-config-title">Thương hiệu:</span>
+                <div class="brand-segmented" role="group" aria-label="Chọn thương hiệu kiểm kê" style="width: auto; min-width: 270px;">
+                    <button type="button" id="brandBtnALL" class="brand-pill-btn active" style="padding: 0 12px;" onclick="selectAuditBrand('ALL')">Tất cả mã</button>
+                    <button type="button" id="brandBtnSA" class="brand-pill-btn" style="padding: 0 12px;" onclick="selectAuditBrand('SA')">SA</button>
+                    <button type="button" id="brandBtnBE" class="brand-pill-btn" style="padding: 0 12px;" onclick="selectAuditBrand('BE')">BE</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- TẦNG 2: 2 CỘT BẤT ĐỐI XỨNG -->
+        <div class="audit-main-grid">
+
+            <!-- CỘT TRÁI (440px): BUỒNG LÁI QUÉT MÃ -->
+            <section class="panel">
+                <div class="panel-header" style="margin-bottom: 14px; padding-bottom: 10px;">
+                    <h2 class="panel-title">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+                        Quét Kiểm Kê
+                    </h2>
+                    <span id="scanStatsSummary" class="num-tabular" style="font-size: 12px; font-weight: 600; color: var(--text-muted);">
+                        Trùng: 0 • Sai: 0
+                    </span>
+                </div>
+
+                <!-- Ô nhận dữ liệu máy quét -->
+                <div class="field-group" style="margin-bottom: 0;">
+                    <div class="field-label">
+                        <span style="color: var(--accent-primary);">Ô nhận dữ liệu máy quét</span>
+                        <span style="font-size: 11px; color: var(--text-muted);">TỰ ĐỘNG NHẬN MÃ • ENTER CHỐT</span>
+                    </div>
+                    <input
+                        id="qrScannerInput"
+                        class="scan-input-box mono"
+                        placeholder="Quét QR Nhãn Hộp, QR Box hoặc Tem Lẻ..."
+                        autocomplete="off"
+                    >
+                </div>
+
+                <!-- Dòng định danh SKU chuẩn gọn 1 hàng -->
+                <div class="sku-compact-strip">
+                    <span id="countVerifySku" class="sku-compact-code mono">Chờ quét mã đầu</span>
+                    <span class="sku-compact-specs">
+                        <span id="countVerify1">—</span> • <span id="countVerify2">—</span> • <span id="countVerify3">—</span>
+                    </span>
+                </div>
+
+                <!-- Dải thông tin Nhãn Hộp đã ghi nhận cho mã đang kiểm (hiển thị minh bạch khi > 0) -->
+                <div id="activePreBoxNotice" style="display: none; margin-top: 8px; padding: 7px 11px; border-radius: 9px; background: var(--accent-soft); border: 1px solid #B7DEC6; font-size: 12px; font-weight: 700; color: var(--accent-primary); align-items: center; justify-content: space-between;">
+                    <span id="activePreBoxNoticeText">Đã ghi nhận từ Nhãn Hộp: 0 miếng</span>
+                    <span class="mono" id="activePreBoxNoticeCode" style="font-size: 11px; opacity: 0.85;"></span>
+                </div>
+
+                <!-- Khối đồng hồ số lượng & đối chiếu 4 chỉ số hợp nhất -->
+                <div class="unified-cockpit-card">
+                    <div class="unified-card-top">
+                        <span class="cockpit-sku-tag mono" id="cockpitSkuBadge">CHỜ QUÉT MÃ ĐẦU</span>
+                        <span id="liveTargetCodeLbl" class="mono" style="font-size: 12px; font-weight: 700; color: #C7E8D3;">ALL</span>
+                    </div>
+
+                    <div class="unified-hero-row">
+                        <div class="cockpit-big-num num-tabular" id="counterHeroNum" style="margin: 4px 0 2px 0;">0</div>
+                        <div class="cockpit-unit-sub">Số lượng quét trực tiếp (QR Box + Tem Lẻ)</div>
+                        <div class="unified-sub-pills num-tabular">
+                            <span class="pill-stat" id="statBoxCount" style="padding: 4px 10px;">Box: 0 (0)</span>
+                            <span class="pill-stat" id="statSingleCount" style="padding: 4px 10px;">Lẻ: 0</span>
+                        </div>
+                    </div>
+
+                    <div class="unified-metrics-bar num-tabular">
+                        <div class="u-metric-box">
+                            <span class="u-metric-lbl">SL File</span>
+                            <span id="liveTargetExpected" class="u-metric-val">—</span>
+                        </div>
+                        <div class="u-metric-box">
+                            <span class="u-metric-lbl">Nhãn Hộp</span>
+                            <span id="liveTargetBoxLabel" class="u-metric-val" style="color: var(--accent-primary);">0</span>
+                        </div>
+                        <div class="u-metric-box">
+                            <span class="u-metric-lbl">Quét Mới</span>
+                            <span id="liveTargetScanned" class="u-metric-val">0</span>
+                        </div>
+                        <div class="u-metric-box">
+                            <span class="u-metric-lbl">Lệch</span>
+                            <span id="liveTargetDiff" class="u-metric-val">—</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Dải thông báo phản hồi -->
+                <div id="scanFeedback" class="scan-feedback" aria-live="polite" style="margin-top: 12px;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                    <span>Sẵn sàng quét. Quét Nhãn Hộp để ghi nhận trước, hoặc quét QR Box (+50) / Tem Lẻ (+1) để đếm mã.</span>
+                </div>
+
+                <!-- Cụm nút hành động -->
+                <div class="btn-group" style="margin-top: 12px;">
+                    <button class="btn btn-accent" onclick="commitCurrentSkuSession()">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                        Chốt Mã &amp; Đếm Mã Mới <span style="opacity: 0.8; font-weight: 500; font-size: 12px;">[Enter]</span>
+                    </button>
+                </div>
+
+                <div class="btn-group" style="margin-top: 8px;">
+                    <button class="btn btn-soft" style="height: 36px; font-size: 12.5px;" onclick="testAlertSound()">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                        Thử Loa
+                    </button>
+                    <button class="btn btn-danger-soft" style="height: 36px; font-size: 12.5px;" onclick="resetCurrentSkuOnly()">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                        Hủy Mã Này
+                    </button>
+                </div>
+
+                <!-- Nhật ký quét mã hiện tại -->
+                <div class="field-label" style="margin-top: 14px; margin-bottom: 6px;">
+                    <span>Lịch sử quét phiên này</span>
+                </div>
+                <div class="table-wrap" style="max-height: 175px;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Mã QR</th>
+                                <th style="width: 58px;">Cộng</th>
+                                <th style="width: 82px;">Trạng thái</th>
+                            </tr>
+                        </thead>
+                        <tbody id="scanHistoryBody">
+                            <tr>
+                                <td colspan="3" style="text-align: center; color: var(--text-muted); padding: 20px;">
+                                    Chưa có lượt quét nào trong phiên.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- CỘT PHẢI (1fr): BẢNG TỔNG HỢP ĐÃ CHỐT -->
+            <section class="panel">
+                <div class="panel-header" style="margin-bottom: 14px; padding-bottom: 10px;">
+                    <h2 class="panel-title">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                        Bảng Tổng Hợp Kiểm Kê
+                    </h2>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <span id="totalCommittedSkuBadge" class="version-pill num-tabular">0 mã</span>
+                        <button class="mini-btn" onclick="copyInventorySummary()">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                            Copy Dán Sheets
+                        </button>
+                        <button class="mini-btn" onclick="exportInventoryCsv()">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                            Xuất Excel (.CSV)
+                        </button>
+                        <button class="mini-btn" style="color: var(--text-muted); border-color: transparent; background: transparent;" onclick="clearAllCommittedData()" title="Làm mới toàn bộ ca kiểm kê">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                            Làm mới ca
+                        </button>
+                    </div>
+                </div>
+
+                <div class="summary-kpi-strip num-tabular">
+                    <div class="kpi-mini-card">
+                        <div class="kpi-mini-lbl">Tổng SL File (<span id="kpiBrandLbl">Tất cả</span>)</div>
+                        <div class="kpi-mini-val" id="kpiTotalExpected" style="font-size: 18px;">0</div>
+                    </div>
+                    <div class="kpi-mini-card" style="background: var(--accent-soft); border-color: #B7DEC6;">
+                        <div class="kpi-mini-lbl" style="color: var(--accent-primary);">Tổng Thực Tế (Hộp + Quét)</div>
+                        <div class="kpi-mini-val" id="kpiTotalActual" style="font-size: 18px; color: var(--accent-primary);">0</div>
+                    </div>
+                    <div class="kpi-mini-card">
+                        <div class="kpi-mini-lbl">Chênh Lệch Tổng</div>
+                        <div class="kpi-mini-val" id="kpiTotalDiff" style="font-size: 18px;">0</div>
+                    </div>
+                </div>
+
+                <div class="table-wrap" style="max-height: 530px;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Mã &amp; Quy cách</th>
+                                <th style="width: 68px; text-align: right;">SL File</th>
+                                <th style="width: 78px; text-align: right;">Nhãn Hộp</th>
+                                <th style="width: 70px; text-align: right;">Quét</th>
+                                <th style="width: 72px; text-align: right;">Tổng</th>
+                                <th style="width: 76px; text-align: right;">Lệch</th>
+                                <th style="width: 36px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="committedSummaryBody">
+                            <tr>
+                                <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 42px;">
+                                    Tải file số liệu, quét QR Nhãn Hộp trước rồi chọn thương hiệu <b>SA</b> hoặc <b>BE</b> để bắt đầu kiểm kê.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+        </div>
+
+    </main>
+
+</div>
+
+<!-- MODAL DÁN SỐ LIỆU KIỂM KÊ TỪ EXCEL / SHEETS -->
+<div id="pasteImportModal" class="modal-backdrop" onclick="if(event.target===this) closePasteImportModal()">
+    <div class="modal-card">
+        <div class="panel-header" style="margin-bottom: 12px; padding-bottom: 10px;">
+            <h3 class="panel-title">Nhập / Dán Số Liệu Kiểm Kê Trước</h3>
+            <button type="button" class="icon-del-btn" onclick="closePasteImportModal()" title="Đóng">✕</button>
+        </div>
+        <p style="margin: 0 0 10px 0; font-size: 12.5px; color: var(--text-secondary);">
+            Hỗ trợ định dạng mỗi dòng gồm <b>Mã</b> và <b>Số lượng</b> (cách nhau bởi dấu tab, dấu phẩy hoặc dấu cách).<br>
+            Ví dụ: <span class="mono">BE-STN1500&nbsp;&nbsp;10</span> hoặc <span class="mono">SA-STS1500, 50</span> hoặc <span class="mono">STN1500&nbsp;&nbsp;10</span> (tự áp cho thương hiệu đang chọn).
+        </p>
+        <textarea id="pasteImportTextarea" class="modal-textarea" placeholder="BE-STN1500&#9;10&#10;BE-STS1500&#9;25&#10;SA-STN1500&#9;15"></textarea>
+        <div class="btn-group" style="margin-top: 14px;">
+            <button type="button" class="btn btn-soft" onclick="closePasteImportModal()">Hủy</button>
+            <button type="button" class="btn btn-accent" onclick="applyPastedAuditData()">Lưu Số Liệu Vào Ca</button>
+        </div>
+    </div>
+</div>
+
+<!-- JS MODULES (Thứ tự nạp: Shared -> Print Station -> Audit Station -> Main Init) -->
+<script src="js/shared.js"></script>
+<script src="js/print-station.js"></script>
+<script src="js/audit-station.js"></script>
+<script src="js/main.js"></script>
+
+</body>
+</html>
