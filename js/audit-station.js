@@ -1,0 +1,909 @@
+/* =====================================================
+   4. STATION B: TRẠM KIỂM KÊ KHO
+===================================================== */
+let audioCtx = null;
+
+function playBeep(type) {
+    try {
+        if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === "suspended") {
+            audioCtx.resume();
+        }
+        const now = audioCtx.currentTime;
+
+        if (type === "ok") {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(1050, now);
+            gain.gain.setValueAtTime(0.22, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.12);
+        } else if (type === "box") {
+            [880, 1320].forEach((freq, idx) => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(freq, now + idx * 0.1);
+                gain.gain.setValueAtTime(0.26, now + idx * 0.1);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.1 + 0.15);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now + idx * 0.1);
+                osc.stop(now + idx * 0.1 + 0.15);
+            });
+        } else if (type === "duplicate") {
+            [0, 0.18].forEach(offset => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = "triangle";
+                osc.frequency.setValueAtTime(420, now + offset);
+                gain.gain.setValueAtTime(1.0, now + offset);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.14);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now + offset);
+                osc.stop(now + offset + 0.14);
+            });
+        } else if (type === "error") {
+            [0, 0.16, 0.32].forEach(offset => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = "sawtooth";
+                osc.frequency.setValueAtTime(260, now + offset);
+                gain.gain.setValueAtTime(1.0, now + offset);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.13);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now + offset);
+                osc.stop(now + offset + 0.13);
+            });
+        }
+    } catch (e) {
+        console.warn("Audio alert unavailable:", e);
+    }
+}
+
+function testAlertSound() {
+    playBeep("error");
+    setScanFeedback("err-wrong", "alert", "Đã phát thử tín hiệu âm thanh cảnh báo lỗi / trùng mã.");
+    document.getElementById("qrScannerInput").focus();
+}
+
+const STORAGE_KEY_COMMITTED = "greenlara_inventory_committed_v1";
+const STORAGE_KEY_SCANNED_IDS = "greenlara_inventory_scanned_ids_v1";
+const STORAGE_KEY_IMPORTED_TARGETS = "greenlara_inventory_imported_targets_v1";
+const STORAGE_KEY_AUDIT_BRAND = "greenlara_inventory_audit_brand_v1";
+const STORAGE_KEY_PRE_BOX_LABELS = "greenlara_inventory_pre_box_labels_v1";
+
+let allSessionUniqueCodes = new Set();
+let committedRows = [];
+let importedTargets = {};
+let selectedAuditBrand = "ALL";
+let preScannedBoxLabels = [];
+
+let lockedTargetSku = "";
+let currentBoxCount = 0;
+let currentBoxPieces = 0;
+let currentSinglePieces = 0;
+let currentDuplicateCount = 0;
+let currentWrongSkuCount = 0;
+let currentScanLogs = [];
+
+function getLookupKey(brand, rawCode) {
+    const clean = String(rawCode || "").trim().toUpperCase();
+    const m = clean.match(/^(SA|BE)-([A-Z]{3}\d{4})$/);
+    if (m) return `${m[1]}-${m[2]}`;
+    const b = (brand && brand !== "ALL") ? brand : "BE";
+    return `${b}-${clean}`;
+}
+
+function getExpectedQtyForSku(sku, brandOverride) {
+    const activeBrand = brandOverride || selectedAuditBrand;
+    if (activeBrand === "SA" || activeBrand === "BE") {
+        const key = `${activeBrand}-${sku}`;
+        return Object.prototype.hasOwnProperty.call(importedTargets, key) ? importedTargets[key] : null;
+    }
+    const hasSA = Object.prototype.hasOwnProperty.call(importedTargets, `SA-${sku}`);
+    const hasBE = Object.prototype.hasOwnProperty.call(importedTargets, `BE-${sku}`);
+    if (hasSA && hasBE) return importedTargets[`SA-${sku}`] + importedTargets[`BE-${sku}`];
+    if (hasSA) return importedTargets[`SA-${sku}`];
+    if (hasBE) return importedTargets[`BE-${sku}`];
+    if (Object.prototype.hasOwnProperty.call(importedTargets, sku)) return importedTargets[sku];
+    return null;
+}
+
+function getDisplayCodeWithBrand(sku, brandOverride) {
+    const activeBrand = brandOverride || selectedAuditBrand;
+    if (activeBrand === "SA" || activeBrand === "BE") return `${activeBrand}-${sku}`;
+    if (Object.prototype.hasOwnProperty.call(importedTargets, `BE-${sku}`) && !Object.prototype.hasOwnProperty.call(importedTargets, `SA-${sku}`)) {
+        return `BE-${sku}`;
+    }
+    if (Object.prototype.hasOwnProperty.call(importedTargets, `SA-${sku}`) && !Object.prototype.hasOwnProperty.call(importedTargets, `BE-${sku}`)) {
+        return `SA-${sku}`;
+    }
+    return sku;
+}
+
+function formatDiffText(diff) {
+    if (diff === null || diff === undefined || Number.isNaN(diff)) return "—";
+    if (diff === 0) return "0 (Khớp)";
+    return diff > 0 ? `+${diff} (Thừa)` : `${diff} (Thiếu)`;
+}
+
+function getDiffClass(diff) {
+    if (diff === null || diff === undefined || Number.isNaN(diff)) return "";
+    if (diff === 0) return "diff-match";
+    return diff > 0 ? "diff-over" : "diff-short";
+}
+
+function selectAuditBrand(brand) {
+    selectedAuditBrand = brand;
+    ["ALL", "SA", "BE"].forEach(b => {
+        const btn = document.getElementById("brandBtn" + b);
+        if (btn) btn.classList.toggle("active", b === brand);
+    });
+    saveInventoryToStorage();
+    renderPreBoxBatch();
+    updateCounterDisplay();
+    renderCommittedSummary();
+    document.getElementById("qrScannerInput").focus();
+}
+
+function parseImportLines(rawText) {
+    const lines = String(rawText || "").split(/?
+/);
+    let count = 0;
+    const defaultBrand = (selectedAuditBrand === "SA" || selectedAuditBrand === "BE") ? selectedAuditBrand : "BE";
+
+    lines.forEach(line => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        const parts = trimmed.split(/[	,;]+|\s+/);
+        if (parts.length < 2) return;
+        const codePart = parts[0].trim().toUpperCase();
+        const qtyPart = parseInt(parts[1].replace(/[^0-9-]/g, ""), 10);
+        if (!codePart || Number.isNaN(qtyPart)) return;
+
+        const m = codePart.match(/^(SA|BE)-([A-Z]{3}\d{4})$/);
+        if (m) {
+            importedTargets[`${m[1]}-${m[2]}`] = qtyPart;
+            count++;
+        } else if (/^[A-Z]{3}\d{4}$/.test(codePart)) {
+            importedTargets[`${defaultBrand}-${codePart}`] = qtyPart;
+            count++;
+        }
+    });
+    return count;
+}
+
+function openPasteImportModal() {
+    const existingLines = Object.entries(importedTargets).map(([k, v]) => `${k}	${v}`);
+    document.getElementById("pasteImportTextarea").value = existingLines.join("
+");
+    document.getElementById("pasteImportModal").classList.add("open");
+}
+
+function closePasteImportModal() {
+    document.getElementById("pasteImportModal").classList.remove("open");
+    document.getElementById("qrScannerInput").focus();
+}
+
+function applyPastedAuditData() {
+    const text = document.getElementById("pasteImportTextarea").value;
+    importedTargets = {};
+    const added = parseImportLines(text);
+    saveInventoryToStorage();
+    updateImportedBadge();
+    updateCounterDisplay();
+    renderCommittedSummary();
+    closePasteImportModal();
+    setScanFeedback("ok", "ok", `Đã nạp ${added} dòng số liệu kiểm kê. Chọn thương hiệu SA/BE và bắt đầu quét.`);
+}
+
+function handleAuditFileUpload(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        importedTargets = {};
+        const added = parseImportLines(e.target.result || "");
+        saveInventoryToStorage();
+        updateImportedBadge();
+        updateCounterDisplay();
+        renderCommittedSummary();
+        setScanFeedback("ok", "ok", `Đã tải file "${file.name}" (${added} mã). Chọn SA/BE để quét đối chiếu.`);
+    };
+    reader.readAsText(file, "utf-8");
+    event.target.value = "";
+}
+
+function updateImportedBadge() {
+    const totalKeys = Object.keys(importedTargets).length;
+    const badge = document.getElementById("importedSkuCountBadge");
+    if (badge) badge.textContent = `${totalKeys} dòng file`;
+}
+
+function loadSavedInventory() {
+    try {
+        const savedRows = localStorage.getItem(STORAGE_KEY_COMMITTED);
+        if (savedRows) committedRows = JSON.parse(savedRows) || [];
+        const savedIds = localStorage.getItem(STORAGE_KEY_SCANNED_IDS);
+        if (savedIds) allSessionUniqueCodes = new Set(JSON.parse(savedIds) || []);
+        const savedTargets = localStorage.getItem(STORAGE_KEY_IMPORTED_TARGETS);
+        if (savedTargets) importedTargets = JSON.parse(savedTargets) || {};
+        const savedBrand = localStorage.getItem(STORAGE_KEY_AUDIT_BRAND);
+        if (savedBrand && ["ALL", "SA", "BE"].includes(savedBrand)) {
+            selectedAuditBrand = savedBrand;
+        }
+        const savedPreBox = localStorage.getItem(STORAGE_KEY_PRE_BOX_LABELS);
+        if (savedPreBox) preScannedBoxLabels = JSON.parse(savedPreBox) || [];
+    } catch (e) {
+        console.warn("Could not load saved inventory:", e);
+    }
+    ["ALL", "SA", "BE"].forEach(b => {
+        const btn = document.getElementById("brandBtn" + b);
+        if (btn) btn.classList.toggle("active", b === selectedAuditBrand);
+    });
+    updateImportedBadge();
+    renderPreBoxBatch();
+    renderCommittedSummary();
+}
+
+function saveInventoryToStorage() {
+    try {
+        localStorage.setItem(STORAGE_KEY_COMMITTED, JSON.stringify(committedRows));
+        localStorage.setItem(STORAGE_KEY_SCANNED_IDS, JSON.stringify(Array.from(allSessionUniqueCodes)));
+        localStorage.setItem(STORAGE_KEY_IMPORTED_TARGETS, JSON.stringify(importedTargets));
+        localStorage.setItem(STORAGE_KEY_AUDIT_BRAND, selectedAuditBrand);
+        localStorage.setItem(STORAGE_KEY_PRE_BOX_LABELS, JSON.stringify(preScannedBoxLabels));
+    } catch (e) {
+        console.warn("Could not save inventory:", e);
+    }
+}
+
+function updateCountVerifyUI() {
+    const vSku = document.getElementById("countVerifySku");
+    const v1 = document.getElementById("countVerify1");
+    const v2 = document.getElementById("countVerify2");
+    const v3 = document.getElementById("countVerify3");
+    const badgeEl = document.getElementById("cockpitSkuBadge");
+
+    if (!lockedTargetSku) {
+        vSku.textContent = "Chờ quét mã đầu";
+        v1.textContent = "—";
+        v2.textContent = "—";
+        v3.textContent = "—";
+        badgeEl.textContent = "CHỜ QUÉT MÃ ĐẦU";
+        updateCounterDisplay();
+        return;
+    }
+
+    const parsed = parseSkuCode(lockedTargetSku);
+    vSku.textContent = lockedTargetSku;
+    badgeEl.textContent = "SKU CHUẨN: " + lockedTargetSku;
+
+    if (parsed.valid) {
+        v1.textContent = parsed.line1;
+        v2.textContent = parsed.line2;
+        v3.textContent = parsed.line3;
+    } else {
+        v1.textContent = "—";
+        v2.textContent = "—";
+        v3.textContent = "—";
+    }
+    updateCounterDisplay();
+}
+
+function updateCounterDisplay() {
+    const totalPieces = currentBoxPieces + currentSinglePieces;
+    document.getElementById("counterHeroNum").textContent = `${totalPieces}`;
+    document.getElementById("statBoxCount").textContent = `Box: ${currentBoxCount} (${currentBoxPieces})`;
+    document.getElementById("statSingleCount").textContent = `Lẻ: ${currentSinglePieces}`;
+    document.getElementById("scanStatsSummary").textContent =
+        `Trùng: ${currentDuplicateCount} • Sai: ${currentWrongSkuCount}`;
+
+    const codeLbl = document.getElementById("liveTargetCodeLbl");
+    const expEl = document.getElementById("liveTargetExpected");
+    const boxLblEl = document.getElementById("liveTargetBoxLabel");
+    const scEl = document.getElementById("liveTargetScanned");
+    const diffEl = document.getElementById("liveTargetDiff");
+
+    const noticeEl = document.getElementById("activePreBoxNotice");
+    const noticeTxt = document.getElementById("activePreBoxNoticeText");
+    const noticeCode = document.getElementById("activePreBoxNoticeCode");
+
+    if (!lockedTargetSku) {
+        codeLbl.textContent = selectedAuditBrand === "ALL" ? "TẤT CẢ MÃ" : selectedAuditBrand;
+        expEl.textContent = "—";
+        boxLblEl.textContent = "0";
+        scEl.textContent = "0";
+        diffEl.textContent = "—";
+        diffEl.className = "u-metric-val";
+        if (noticeEl) noticeEl.style.display = "none";
+        return;
+    }
+
+    const preBoxPieces = getPreBoxPiecesForSku(lockedTargetSku, selectedAuditBrand);
+    const preBoxCount = getPreBoxCountForSku(lockedTargetSku, selectedAuditBrand);
+    const combinedPieces = totalPieces + preBoxPieces;
+    const displayCode = getDisplayCodeWithBrand(lockedTargetSku);
+    const expected = getExpectedQtyForSku(lockedTargetSku);
+    codeLbl.textContent = displayCode;
+    boxLblEl.textContent = `${preBoxPieces}`;
+    scEl.textContent = `${totalPieces}`;
+
+    if (noticeEl) {
+        if (preBoxPieces > 0) {
+            noticeEl.style.display = "flex";
+            noticeTxt.textContent = `Đã cộng sẵn ${preBoxPieces} miếng (${preBoxCount} Nhãn Hộp)`;
+            noticeCode.textContent = displayCode;
+        } else {
+            noticeEl.style.display = "none";
+        }
+    }
+
+    if (expected === null || expected === undefined) {
+        expEl.textContent = "—";
+        diffEl.textContent = "—";
+        diffEl.className = "u-metric-val";
+    } else {
+        const diff = combinedPieces - expected;
+        expEl.textContent = `${expected}`;
+        diffEl.textContent = diff === 0 ? "0" : (diff > 0 ? `+${diff}` : `${diff}`);
+        diffEl.className = "u-metric-val " + getDiffClass(diff);
+    }
+}
+
+function getFeedbackSvg(type) {
+    if (type === "ok") {
+        return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>`;
+    }
+    if (type === "warn") {
+        return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`;
+    }
+    if (type === "alert") {
+        return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`;
+    }
+    return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`;
+}
+
+function setScanFeedback(cssClass, iconType, message) {
+    const box = document.getElementById("scanFeedback");
+    box.className = "scan-feedback " + cssClass;
+    box.innerHTML = `${getFeedbackSvg(iconType)}<span>${esc(message)}</span>`;
+}
+
+function parseScannedQr(rawCode) {
+    const clean = rawCode.trim().toUpperCase();
+
+    const boxLabelMatch = clean.match(/^BOXLAB-(SA|BE)-([A-Z]{3}\d{4})-(\d+)-[A-Z0-9]{4,12}$/);
+    if (boxLabelMatch) {
+        return {
+            valid: true,
+            kind: "boxlabel",
+            fullCode: clean,
+            brand: boxLabelMatch[1],
+            sku: boxLabelMatch[2],
+            addQty: parseInt(boxLabelMatch[3], 10) || 0,
+            hasUniqueId: true
+        };
+    }
+
+    const boxMatch = clean.match(/^BOX-([A-Z]{3}\d{4})-(\d+)-[A-Z0-9]{4,12}$/);
+    if (boxMatch) {
+        return {
+            valid: true,
+            kind: "box",
+            fullCode: clean,
+            sku: boxMatch[1],
+            addQty: parseInt(boxMatch[2], 10) || 50,
+            hasUniqueId: true
+        };
+    }
+
+    const singleMatch = clean.match(/^GLR-([A-Z]{3}\d{4})-[A-Z0-9]{4,12}$/);
+    if (singleMatch) {
+        return {
+            valid: true,
+            kind: "single",
+            fullCode: clean,
+            sku: singleMatch[1],
+            addQty: 1,
+            hasUniqueId: true
+        };
+    }
+
+    const brandMatch = clean.match(/^(?:SA|BE)-([A-Z]{3}\d{4})$/);
+    if (brandMatch) {
+        return { valid: true, kind: "single", fullCode: clean, sku: brandMatch[1], addQty: 1, hasUniqueId: false };
+    }
+
+    const plainSkuMatch = clean.match(/^([A-Z]{3}\d{4})$/);
+    if (plainSkuMatch) {
+        return { valid: true, kind: "single", fullCode: clean, sku: plainSkuMatch[1], addQty: 1, hasUniqueId: false };
+    }
+
+    return { valid: false, fullCode: clean, sku: null };
+}
+
+function handleQrScan(rawValue) {
+    const clean = rawValue.trim().toUpperCase();
+    if (!clean) return;
+
+    const parsed = parseScannedQr(clean);
+
+    if (!parsed.valid) {
+        currentWrongSkuCount++;
+        playBeep("error");
+        setScanFeedback("err-wrong", "alert", `Sai định dạng mã: "${clean}"`);
+        addCurrentScanLog(clean, "—", "err", "Sai mã");
+        updateCounterDisplay();
+        return;
+    }
+
+    // Nhãn Hộp (BOXLAB-SA/BE-SKU-SL-XXXXXX): quét ghi nhận trước theo Thương hiệu + SKU, không khóa phiên đếm lẻ
+    if (parsed.kind === "boxlabel") {
+        if (allSessionUniqueCodes.has(parsed.fullCode)) {
+            currentDuplicateCount++;
+            playBeep("duplicate");
+            setScanFeedback("warn-dup", "warn", `Trùng QR Nhãn Hộp! [${parsed.fullCode}] đã quét trước đó.`);
+            addCurrentScanLog(clean, "0", "dup", "Trùng Hộp");
+            updateCounterDisplay();
+            return;
+        }
+        allSessionUniqueCodes.add(parsed.fullCode);
+        preScannedBoxLabels.unshift({
+            id: Date.now() + Math.floor(Math.random() * 1000),
+            fullCode: parsed.fullCode,
+            brand: parsed.brand,
+            sku: parsed.sku,
+            fullLabel: `${parsed.brand}-${parsed.sku}`,
+            qty: parsed.addQty
+        });
+        saveInventoryToStorage();
+        renderPreBoxBatch();
+        updateCounterDisplay();
+        playBeep("box");
+        const brandTotalForSku = getPreBoxPiecesForSku(parsed.sku, parsed.brand);
+        setScanFeedback("ok", "ok", `Đã quét Nhãn Hộp [${parsed.brand}-${parsed.sku}: +${parsed.addQty}] → Tổng Nhãn Hộp mã này: ${brandTotalForSku}`);
+        addCurrentScanLog(clean, `+${parsed.addQty}`, "box", `Hộp ${parsed.brand}`);
+        return;
+    }
+
+    if (!lockedTargetSku) {
+        lockedTargetSku = parsed.sku;
+        updateCountVerifyUI();
+    }
+
+    if (parsed.sku !== lockedTargetSku) {
+        currentWrongSkuCount++;
+        playBeep("error");
+        setScanFeedback("err-wrong", "alert", `Sai SKU! Đang đếm [${lockedTargetSku}] nhưng bắn nhầm [${parsed.sku}]`);
+        addCurrentScanLog(clean, "0", "err", "Sai " + parsed.sku);
+        updateCounterDisplay();
+        return;
+    }
+
+    if (parsed.hasUniqueId && allSessionUniqueCodes.has(parsed.fullCode)) {
+        currentDuplicateCount++;
+        playBeep("duplicate");
+        setScanFeedback("warn-dup", "warn", `Trùng mã QR! [${parsed.fullCode}] đã đếm trước đó.`);
+        addCurrentScanLog(clean, "0", "dup", "Trùng QR");
+        updateCounterDisplay();
+        return;
+    }
+
+    if (parsed.hasUniqueId) {
+        allSessionUniqueCodes.add(parsed.fullCode);
+        saveInventoryToStorage();
+    }
+
+    if (parsed.kind === "box") {
+        currentBoxCount++;
+        currentBoxPieces += parsed.addQty;
+        playBeep("box");
+    } else {
+        currentSinglePieces += parsed.addQty;
+        playBeep("ok");
+    }
+
+    const totalNow = currentBoxPieces + currentSinglePieces;
+    const typeLabel = parsed.kind === "box" ? `QR Box (+${parsed.addQty})` : "Tem lẻ (+1)";
+
+    setScanFeedback("ok", "ok", `${typeLabel} → Tổng [${lockedTargetSku}]: ${totalNow}`);
+    addCurrentScanLog(clean, `+${parsed.addQty}`, parsed.kind === "box" ? "box" : "ok", parsed.kind === "box" ? "QR Box" : "Tem lẻ");
+    updateCounterDisplay();
+}
+
+function addCurrentScanLog(code, addText, statusType, statusLabel) {
+    currentScanLogs.unshift({ code, addText, statusType, statusLabel });
+    if (currentScanLogs.length > 150) currentScanLogs.pop();
+    renderCurrentScanLogs();
+}
+
+function renderCurrentScanLogs() {
+    const tbody = document.getElementById("scanHistoryBody");
+    if (currentScanLogs.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="3" style="text-align: center; color: var(--text-muted); padding: 28px;">Chưa có lượt quét nào trong phiên.</td></tr>`;
+        return;
+    }
+
+    tbody.innerHTML = currentScanLogs.map(item => {
+        let badgeClass = "tag-ok";
+        if (item.statusType === "box") badgeClass = "tag-box";
+        if (item.statusType === "dup") badgeClass = "tag-dup";
+        if (item.statusType === "err") badgeClass = "tag-err";
+
+        return `
+            <tr>
+                <td class="mono" style="font-weight: 600; font-size: 11.5px;">${esc(item.code)}</td>
+                <td class="num-tabular"><b style="color: ${item.addText === '0' ? 'var(--text-muted)' : 'var(--accent-primary)'};">${esc(item.addText)}</b></td>
+                <td><span class="status-tag ${badgeClass}">${esc(item.statusLabel)}</span></td>
+            </tr>
+        `;
+    }).join("");
+}
+
+function clearActiveCounters() {
+    lockedTargetSku = "";
+    currentBoxCount = 0;
+    currentBoxPieces = 0;
+    currentSinglePieces = 0;
+    currentDuplicateCount = 0;
+    currentWrongSkuCount = 0;
+    currentScanLogs = [];
+    document.getElementById("qrScannerInput").value = "";
+    updateCountVerifyUI();
+    renderCurrentScanLogs();
+}
+
+function commitCurrentSkuSession() {
+    const totalPieces = currentBoxPieces + currentSinglePieces;
+    if (!lockedTargetSku || totalPieces === 0) {
+        alert("Chưa có dữ liệu hợp lệ nào để chốt. Hãy quét ít nhất 1 mã QR trước.");
+        document.getElementById("qrScannerInput").focus();
+        return;
+    }
+
+    const parsed = parseSkuCode(lockedTargetSku);
+    const desc = parsed.valid ? `${parsed.line1} • ${parsed.line2} • ${parsed.line3}` : "SKU ngoài danh mục";
+    const nowTime = new Date().toLocaleTimeString("vi-VN", { hour12: false });
+    const brandCode = (selectedAuditBrand === "SA" || selectedAuditBrand === "BE") ? selectedAuditBrand : "ALL";
+    const preBoxCnt = getPreBoxCountForSku(lockedTargetSku, brandCode);
+    const preBoxPcs = getPreBoxPiecesForSku(lockedTargetSku, brandCode);
+    const finalTotalPieces = totalPieces + preBoxPcs;
+    const expectedQty = getExpectedQtyForSku(lockedTargetSku, brandCode);
+    const diffQty = (expectedQty !== null && expectedQty !== undefined) ? (finalTotalPieces - expectedQty) : null;
+
+    if (preBoxCnt > 0) {
+        preScannedBoxLabels = preScannedBoxLabels.filter(
+            x => !(x.sku === lockedTargetSku && (brandCode === "ALL" || x.brand === brandCode))
+        );
+        renderPreBoxBatch();
+    }
+
+    committedRows.unshift({
+        id: Date.now(),
+        sku: lockedTargetSku,
+        brand: brandCode,
+        displayCode: getDisplayCodeWithBrand(lockedTargetSku, brandCode),
+        desc,
+        boxLabelCount: preBoxCnt,
+        boxLabelPieces: preBoxPcs,
+        scannedPieces: totalPieces,
+        boxCount: currentBoxCount,
+        boxPieces: currentBoxPieces,
+        singlePieces: currentSinglePieces,
+        expectedQty,
+        totalPieces: finalTotalPieces,
+        diffQty,
+        time: nowTime
+    });
+
+    saveInventoryToStorage();
+    renderCommittedSummary();
+
+    const finishedSku = lockedTargetSku;
+    clearActiveCounters();
+    playBeep("ok");
+    setScanFeedback("ok", "ok", `Đã chốt [${finishedSku}: ${totalPieces}]. Sẵn sàng quét mã mới!`);
+    document.getElementById("qrScannerInput").focus();
+}
+
+function resetCurrentSkuOnly() {
+    if (!lockedTargetSku && currentDuplicateCount === 0 && currentWrongSkuCount === 0) {
+        document.getElementById("qrScannerInput").focus();
+        return;
+    }
+    if (!confirm("Hủy bộ đếm của mã đang quét dở này? (Các mã đã chốt ở cột phải vẫn giữ nguyên)")) return;
+
+    currentScanLogs.forEach(log => {
+        if (log.statusType === "ok" || log.statusType === "box") {
+            allSessionUniqueCodes.delete(log.code);
+        }
+    });
+    saveInventoryToStorage();
+
+    clearActiveCounters();
+    setScanFeedback("", "info", "Đã hủy mã đang đếm. Mời bắn mã QR đầu tiên của lô mới.");
+    document.getElementById("qrScannerInput").focus();
+}
+
+function getFilteredCommittedRows() {
+    if (selectedAuditBrand === "SA" || selectedAuditBrand === "BE") {
+        return committedRows.filter(r => (r.brand || "ALL") === selectedAuditBrand);
+    }
+    return committedRows;
+}
+
+function renderCommittedSummary() {
+    const tbody = document.getElementById("committedSummaryBody");
+    const visibleRows = getFilteredCommittedRows();
+    document.getElementById("totalCommittedSkuBadge").textContent = `${visibleRows.length} mã`;
+    document.getElementById("kpiBrandLbl").textContent = selectedAuditBrand === "ALL" ? "Tất cả" : selectedAuditBrand;
+
+    let sumExpected = 0;
+    Object.entries(importedTargets).forEach(([k, v]) => {
+        if (selectedAuditBrand === "ALL" || k.startsWith(selectedAuditBrand + "-")) {
+            sumExpected += (Number(v) || 0);
+        }
+    });
+    const sumActual = visibleRows.reduce((acc, r) => acc + (Number(r.totalPieces) || 0), 0);
+    const sumDiff = sumActual - sumExpected;
+
+    const kpiExpEl = document.getElementById("kpiTotalExpected");
+    const kpiActEl = document.getElementById("kpiTotalActual");
+    const kpiDiffEl = document.getElementById("kpiTotalDiff");
+    if (kpiExpEl) kpiExpEl.textContent = `${sumExpected}`;
+    if (kpiActEl) kpiActEl.textContent = `${sumActual}`;
+    if (kpiDiffEl) {
+        kpiDiffEl.textContent = sumDiff === 0 ? "0" : (sumDiff > 0 ? `+${sumDiff}` : `${sumDiff}`);
+        kpiDiffEl.className = "kpi-mini-val " + getDiffClass(sumDiff);
+    }
+
+    if (visibleRows.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 42px;">
+                    Chưa có mã nào được chốt cho lựa chọn <b>${esc(selectedAuditBrand)}</b>.<br>Đếm xong 1 mã, bấm <b>Chốt Mã</b> hoặc nhấn <b>Enter</b> để lưu sang đây.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = visibleRows.map(row => {
+        const expVal = (row.expectedQty !== null && row.expectedQty !== undefined) ? row.expectedQty : getExpectedQtyForSku(row.sku, row.brand);
+        const hasExp = (expVal !== null && expVal !== undefined);
+        const diffVal = hasExp ? (row.totalPieces - expVal) : null;
+        const codeText = row.displayCode || row.sku;
+        const boxLblPcs = Number(row.boxLabelPieces) || 0;
+        const scannedPcs = (row.scannedPieces !== undefined && row.scannedPieces !== null) ? row.scannedPieces : (row.totalPieces - boxLblPcs);
+
+        return `
+            <tr>
+                <td>
+                    <div class="mono" style="font-weight: 800; color: var(--accent-primary); font-size: 13px;">${esc(codeText)} <span style="font-weight: 400; color: var(--text-muted); font-size: 11px;">(${esc(row.time)})</span></div>
+                    <div style="font-size: 11.5px; color: var(--text-secondary); margin-top: 2px;">${esc(row.desc)} • <span class="num-tabular">${row.boxCount} Box / ${row.singlePieces} Lẻ</span></div>
+                </td>
+                <td class="num-tabular" style="text-align: right; font-weight: 700; color: var(--text-secondary);">${hasExp ? expVal : "—"}</td>
+                <td class="num-tabular" style="text-align: right; font-weight: 700; color: var(--accent-primary);">${boxLblPcs}</td>
+                <td class="num-tabular" style="text-align: right; font-weight: 700; color: var(--text-primary);">${scannedPcs}</td>
+                <td class="num-tabular" style="text-align: right;"><b style="font-size: 14px; color: var(--text-primary);">${row.totalPieces}</b></td>
+                <td class="num-tabular ${getDiffClass(diffVal)}" style="text-align: right; font-weight: 800; font-size: 12.5px;">${hasExp ? (diffVal === 0 ? "0" : (diffVal > 0 ? "+" + diffVal : diffVal)) : "—"}</td>
+                <td>
+                    <button class="icon-del-btn" title="Xóa dòng" onclick="deleteCommittedRow(${row.id})">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join("");
+}
+
+function deleteCommittedRow(rowId) {
+    if (!confirm("Xóa dòng kiểm kê này khỏi bảng tổng hợp?")) return;
+    committedRows = committedRows.filter(r => r.id !== rowId);
+    saveInventoryToStorage();
+    renderCommittedSummary();
+}
+
+function clearAllCommittedData() {
+    if (committedRows.length === 0 && allSessionUniqueCodes.size === 0 && preScannedBoxLabels.length === 0) return;
+    if (!confirm("Xóa TOÀN BỘ bảng tổng hợp kiểm kê, nhãn hộp đã quét và lịch sử chống trùng để bắt đầu ca mới?")) return;
+    committedRows = [];
+    preScannedBoxLabels = [];
+    allSessionUniqueCodes.clear();
+    saveInventoryToStorage();
+    renderPreBoxBatch();
+    renderCommittedSummary();
+    clearActiveCounters();
+    setScanFeedback("", "info", "Đã làm mới toàn bộ ca kiểm kê.");
+}
+
+function copyInventorySummary() {
+    const rowsToCopy = getFilteredCommittedRows();
+    if (rowsToCopy.length === 0) {
+        alert("Chưa có dữ liệu đã chốt để copy.");
+        return;
+    }
+    const header = "STT	Mã Thương Hiệu - SKU	Thông tin sản phẩm	SL File	SL Nhãn Hộp	SL Quét Box/Lẻ	Tổng Thực Tế	Chênh Lệch	Số Box	Số Lẻ	Giờ Chốt";
+    const lines = rowsToCopy.map((r, i) => {
+        const expVal = (r.expectedQty !== null && r.expectedQty !== undefined) ? r.expectedQty : "";
+        const boxLblPcs = Number(r.boxLabelPieces) || 0;
+        const scannedPcs = (r.scannedPieces !== undefined && r.scannedPieces !== null) ? r.scannedPieces : (r.totalPieces - boxLblPcs);
+        const diffVal = expVal !== "" ? (r.totalPieces - expVal) : "";
+        return `${rowsToCopy.length - i}	${r.displayCode || r.sku}	${r.desc}	${expVal}	${boxLblPcs}	${scannedPcs}	${r.totalPieces}	${diffVal}	${r.boxCount}	${r.singlePieces}	${r.time}`;
+    });
+    const tsv = [header, ...lines].join("
+");
+    navigator.clipboard.writeText(tsv).then(() => {
+        alert("Đã copy bảng tổng hợp! Mở Google Sheets hoặc Excel và bấm Ctrl+V để dán.");
+    }).catch(() => {
+        alert("Trình duyệt chặn copy tự động. Vui lòng dùng nút Xuất Excel (.CSV).");
+    });
+}
+
+function exportInventoryCsv() {
+    const rowsToExport = getFilteredCommittedRows();
+    if (rowsToExport.length === 0) {
+        alert("Chưa có dữ liệu đã chốt để xuất file.");
+        return;
+    }
+    const header = ["STT", "Ma Thuong Hieu - SKU", "Thong tin san pham", "SL File", "SL Nhan Hop", "SL Quet Box/Le", "Tong Thuc Te", "Chenh Lech", "So Box", "So Mieng Box", "So Le", "Gio Chot"];
+    const rows = rowsToExport.map((r, i) => {
+        const expVal = (r.expectedQty !== null && r.expectedQty !== undefined) ? r.expectedQty : "";
+        const boxLblPcs = Number(r.boxLabelPieces) || 0;
+        const scannedPcs = (r.scannedPieces !== undefined && r.scannedPieces !== null) ? r.scannedPieces : (r.totalPieces - boxLblPcs);
+        const diffVal = expVal !== "" ? (r.totalPieces - expVal) : "";
+        return [
+            rowsToExport.length - i,
+            r.displayCode || r.sku,
+            `"${r.desc.replace(/"/g, '""')}"`,
+            expVal,
+            boxLblPcs,
+            scannedPcs,
+            r.totalPieces,
+            diffVal,
+            r.boxCount,
+            r.boxPieces,
+            r.singlePieces,
+            r.time
+        ];
+    });
+    const csvContent = "﻿" + [header.join(","), ...rows.map(e => e.join(","))].join("
+");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const dateStr = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `KiemKe_GreenLara_${selectedAuditBrand}_${dateStr}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+/* =====================================================
+   5. QUẢN LÝ NHÃN HỘP QUÉT TRƯỚC (PRE-SCAN BOX LABELS)
+===================================================== */
+function getPreBoxPiecesForSku(sku, brandCode) {
+    return preScannedBoxLabels
+        .filter(item => item.sku === sku && (!brandCode || brandCode === "ALL" || item.brand === brandCode))
+        .reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
+}
+
+function getPreBoxCountForSku(sku, brandCode) {
+    return preScannedBoxLabels
+        .filter(item => item.sku === sku && (!brandCode || brandCode === "ALL" || item.brand === brandCode))
+        .length;
+}
+
+function renderPreBoxBatch() {
+    const badge = document.getElementById("boxBatchTotalBadge");
+    const listEl = document.getElementById("preBoxChipsList");
+    const brandLbl = document.getElementById("preBoxBrandFilterLbl");
+    if (brandLbl) brandLbl.textContent = selectedAuditBrand === "ALL" ? "Tất cả" : selectedAuditBrand;
+
+    const filtered = preScannedBoxLabels.filter(
+        x => selectedAuditBrand === "ALL" || x.brand === selectedAuditBrand
+    );
+    const totalBoxes = filtered.length;
+    const totalPieces = filtered.reduce((s, x) => s + (Number(x.qty) || 0), 0);
+
+    if (badge) badge.textContent = `${totalBoxes} hộp • ${totalPieces} miếng`;
+    if (!listEl) return;
+
+    if (totalBoxes === 0) {
+        listEl.innerHTML = `<span style="font-size: 11px; color: var(--text-muted);">Bắn QR trên Nhãn Hộp vào ô quét phía trên để ghi nhận trước cho <b>${esc(selectedAuditBrand)}</b>.</span>`;
+        return;
+    }
+
+    listEl.innerHTML = filtered.map(item => `
+        <span class="box-chip mono">
+            <span>${esc(item.fullLabel)} (SL:${esc(item.qty)})</span>
+            <button type="button" title="Xóa nhãn hộp" onclick="removePreBoxLabel(${item.id})">×</button>
+        </span>
+    `).join("");
+}
+
+function removePreBoxLabel(id) {
+    const target = preScannedBoxLabels.find(x => x.id === id);
+    if (target && target.fullCode) {
+        allSessionUniqueCodes.delete(target.fullCode);
+    }
+    preScannedBoxLabels = preScannedBoxLabels.filter(x => x.id !== id);
+    saveInventoryToStorage();
+    renderPreBoxBatch();
+    updateCounterDisplay();
+}
+
+function togglePreBoxPopover(e) {
+    if (e) e.stopPropagation();
+    const pop = document.getElementById("preBoxPopover");
+    if (pop) pop.classList.toggle("open");
+}
+
+function closePreBoxPopover() {
+    const pop = document.getElementById("preBoxPopover");
+    if (pop) pop.classList.remove("open");
+    document.getElementById("qrScannerInput").focus();
+}
+
+/* =====================================================
+   6. SỰ KIỆN BÀN PHÍM & MÁY QUÉT QR
+===================================================== */
+const scannerInputEl = document.getElementById("qrScannerInput");
+let scanAutoTimer = null;
+
+scannerInputEl.addEventListener("keydown", function(e) {
+    if (e.key === "Enter") {
+        e.preventDefault();
+        clearTimeout(scanAutoTimer);
+        const val = scannerInputEl.value.trim();
+        if (val) {
+            scannerInputEl.value = "";
+            handleQrScan(val);
+        } else if (lockedTargetSku && (currentBoxPieces + currentSinglePieces) > 0) {
+            commitCurrentSkuSession();
+        }
+    }
+});
+
+scannerInputEl.addEventListener("input", function() {
+    clearTimeout(scanAutoTimer);
+    const val = scannerInputEl.value.trim();
+    if (/^(?:GLR-[A-Z]{3}\d{4}-[A-Z0-9]{8}|BOX-[A-Z]{3}\d{4}-\d+-[A-Z0-9]{6}|BOXLAB-(?:SA|BE)-[A-Z]{3}\d{4}-\d+-[A-Z0-9]{6})$/i.test(val)) {
+        scanAutoTimer = setTimeout(() => {
+            const currentVal = scannerInputEl.value;
+            scannerInputEl.value = "";
+            handleQrScan(currentVal);
+        }, 120);
+    }
+});
+
+document.addEventListener("keydown", function(e) {
+    if (e.key !== "Enter") return;
+    if (activeStation !== "audit") return;
+    const modal = document.getElementById("pasteImportModal");
+    if (modal && modal.classList.contains("open")) return;
+    const active = document.activeElement;
+    if (active === scannerInputEl) return;
+    if (active && (active.tagName === "TEXTAREA" || active.tagName === "SELECT" || active.tagName === "BUTTON")) return;
+    if (lockedTargetSku && (currentBoxPieces + currentSinglePieces) > 0) {
+        e.preventDefault();
+        commitCurrentSkuSession();
+    }
+});
+
+document.addEventListener("click", function() {
+    const pop = document.getElementById("preBoxPopover");
+    if (pop && pop.classList.contains("open")) {
+        pop.classList.remove("open");
+    }
+});
