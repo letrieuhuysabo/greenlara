@@ -213,7 +213,7 @@ const AUDIT_CLIENT_ID =
   })();
 
 let listenerReady = false;
-let lastNotifiedUploadId = sessionStorage.getItem("greenlara_last_notified_upload_id") || null;
+let lastNotifiedUploadId = localStorage.getItem("greenlara_audit_file_name") || "";
 
 function markUploadNotified(uploadId) {
   if (!uploadId) return;
