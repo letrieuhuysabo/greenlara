@@ -357,7 +357,7 @@ function handleAuditFileUpload(event) {
 }
 
 function updateImportedBadge() {
-  const badge = document.getElementById("importedFileBadge");
+  const badge = document.getElementById("importedSkuCountBadge");
   if (!badge) return;
 
   const count = Object.keys(importedTargets || {}).length;
