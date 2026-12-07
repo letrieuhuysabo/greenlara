@@ -234,13 +234,21 @@ function ensureAuditToastContainer() {
 }
 
 function triggerResetShiftAction() {
+  if (typeof clearResetShiftToast === "function") {
+    clearResetShiftToast();
+  }
+
   if (typeof clearAllCommittedData === "function") {
     clearAllCommittedData();
-    return;
+  } else {
+    const resetBtn = document.querySelector('button[onclick*="clearAllCommittedData"]');
+    if (resetBtn) {
+      resetBtn.click();
+    }
   }
-  const resetBtn = document.querySelector('button[onclick*="clearAllCommittedData"]');
-  if (resetBtn) {
-    resetBtn.click();
+
+  if (typeof showShiftRefreshedToast === "function") {
+    showShiftRefreshedToast("Ca hiện tại đã được làm mới, sẵn sàng kiểm kê.");
   }
 }
 
@@ -412,6 +420,37 @@ function handleAuditFileUpload(event) {
   }
 
   event.target.value = "";
+}
+
+function showShiftRefreshedToast(message = "Đã làm mới ca kiểm kê thành công.") {
+  const container =
+    typeof ensureAuditToastContainer === "function"
+      ? ensureAuditToastContainer()
+      : document.getElementById("auditToastContainer");
+  if (!container) return;
+
+  const toast = document.createElement("div");
+  toast.className = "audit-reset-toast audit-reset-toast--confirmed";
+  toast.setAttribute("role", "status");
+
+  const safeMsg = String(message)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+  toast.innerHTML = `
+    <div class="audit-reset-toast__content">
+      <div class="audit-reset-toast__title">Đã làm mới ca</div>
+      <div class="audit-reset-toast__desc">${safeMsg}</div>
+    </div>
+  `;
+
+  container.appendChild(toast);
+
+  setTimeout(() => {
+    toast.remove();
+  }, 2600);
 }
 
 function updateImportedBadge() {
