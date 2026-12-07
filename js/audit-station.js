@@ -301,6 +301,8 @@ function handleAuditFileUpload(event) {
     importedTargets = {};
     const added = parseImportLines(rawTextForParser);
     saveInventoryToStorage();
+    importedFileName = file.name;
+    localStorage.setItem("greenlara_audit_file_name", file.name);
     updateImportedBadge();
     updateCounterDisplay();
     renderCommittedSummary();
@@ -355,9 +357,18 @@ function handleAuditFileUpload(event) {
 }
 
 function updateImportedBadge() {
-    const totalKeys = Object.keys(importedTargets).length;
-    const badge = document.getElementById("importedSkuCountBadge");
-    if (badge) badge.textContent = `${totalKeys} dòng file`;
+  const badge = document.getElementById("importedFileBadge");
+  if (!badge) return;
+
+  const count = Object.keys(importedTargets || {}).length;
+  const fileName =
+    (typeof importedFileName !== "undefined" && importedFileName) ||
+    localStorage.getItem("greenlara_audit_file_name") ||
+    "";
+
+  badge.textContent = fileName
+    ? `${count} dòng (${fileName})`
+    : `${count} dòng file`;
 }
 
 function loadSavedInventory() {
@@ -1142,6 +1153,10 @@ function initSharedAuditListener() {
     if (!payload || !Array.isArray(payload.items) || payload.items.length === 0) return;
 
     if (!isApplyingRemoteAuditFile) {
+       if (payload.fileName) {
+          importedFileName = payload.fileName;
+          localStorage.setItem("greenlara_audit_file_name", payload.fileName);
+        }
       applySharedAuditItems(payload.items, payload.fileName || "Cloud", true);
     }
 
