@@ -212,7 +212,14 @@ const AUDIT_CLIENT_ID =
     return id;
   })();
 
-let lastNotifiedUploadId = null;
+let listenerReady = false;
+let lastNotifiedUploadId = sessionStorage.getItem("greenlara_last_notified_upload_id") || null;
+
+function markUploadNotified(uploadId) {
+  if (!uploadId) return;
+  lastNotifiedUploadId = uploadId;
+  sessionStorage.setItem("greenlara_last_notified_upload_id", uploadId);
+}
 
 function ensureAuditToastContainer() {
   let container = document.getElementById("auditToastContainer");
@@ -311,7 +318,7 @@ function handleAuditFileUpload(event) {
         });
 
       const uploadId = Date.now() + "_" + Math.random().toString(36).slice(2, 7);
-      lastNotifiedUploadId = uploadId;
+      markUploadNotified(uploadId);
       isApplyingRemoteAuditFile = true;
 
       auditDbRef
@@ -1130,11 +1137,20 @@ function initSharedAuditListener() {
       applySharedAuditItems(payload.items, payload.fileName || "Cloud", true);
     }
 
+    // Lần đầu tiên khi vừa load trang: chỉ ghi nhận uploadId hiện tại, không bật toast cũ
+    if (!listenerReady) {
+      listenerReady = true;
+      if (payload.uploadId) {
+        markUploadNotified(payload.uploadId);
+      }
+      return;
+    }
+
     const isNewUpload = payload.uploadId && payload.uploadId !== lastNotifiedUploadId;
     const isFromOtherClient = payload.uploadedBy && payload.uploadedBy !== AUDIT_CLIENT_ID;
 
     if (isNewUpload && isFromOtherClient) {
-      lastNotifiedUploadId = payload.uploadId;
+      markUploadNotified(payload.uploadId);
       showResetShiftToast(payload.fileName);
     }
   });
