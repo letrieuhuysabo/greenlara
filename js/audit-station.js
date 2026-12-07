@@ -954,17 +954,32 @@ function deleteCommittedRow(rowId) {
 }
 
 function clearAllCommittedData() {
-    if (committedRows.length === 0 && allSessionUniqueCodes.size === 0 && preScannedBoxLabels.length === 0) return;
-    if (!confirm("Xóa TOÀN BỘ bảng tổng hợp kiểm kê, nhãn hộp đã quét và lịch sử chống trùng để bắt đầu ca mới?")) return;
-    committedRows = [];
-    preScannedBoxLabels = [];
-    allSessionUniqueCodes.clear();
-    saveInventoryToStorage();
-    renderPreBoxBatch();
-    renderCommittedSummary();
-    clearActiveCounters();
-    setScanFeedback("", "info", "Đã làm mới toàn bộ ca kiểm kê.");
-    clearResetShiftToast();
+  const hasAnyData =
+    committedRows.length > 0 ||
+    allSessionUniqueCodes.size > 0 ||
+    preScannedBoxLabels.length > 0;
+
+  // Chỉ hiện hộp thoại xác nhận khi thực sự có dữ liệu đang làm dở
+  if (
+    hasAnyData &&
+    !confirm("Xóa TOÀN BỘ bảng tổng hợp kiểm kê, nhãn hộp đã quét và lịch sử chống trùng để bắt đầu ca mới?")
+  ) {
+    return;
+  }
+
+  committedRows = [];
+  preScannedBoxLabels = [];
+  allSessionUniqueCodes.clear();
+  saveInventoryToStorage();
+  renderPreBoxBatch();
+  renderCommittedSummary();
+  clearActiveCounters();
+  setScanFeedback("", "info", "Đã làm mới toàn bộ ca kiểm kê.");
+  clearResetShiftToast();
+
+  if (typeof showShiftRefreshedToast === "function") {
+    showShiftRefreshedToast("Ca hiện tại đã được làm mới, sẵn sàng kiểm kê.");
+  }
 }
 
 function copyInventorySummary() {
