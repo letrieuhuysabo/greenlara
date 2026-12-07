@@ -205,20 +205,72 @@ function applyPastedAuditData() {
 }
 
 function handleAuditFileUpload(event) {
-    const file = event.target.files && event.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = function(e) {
-        importedTargets = {};
-        const added = parseImportLines(e.target.result || "");
-        saveInventoryToStorage();
-        updateImportedBadge();
-        updateCounterDisplay();
-        renderCommittedSummary();
-        setScanFeedback("ok", "ok", `Đã tải file "${file.name}" (${added} mã). Chọn SA/BE để quét đối chiếu.`);
-    };
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+
+  const isExcel = /\.(xlsx|xls)$/i.test(file.name);
+  const reader = new FileReader();
+
+  reader.onload = function (e) {
+    let rawTextForParser = "";
+
+    if (isExcel && typeof XLSX !== "undefined") {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, { type: "array" });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
+      const items = typeof extractAuditItemsFromRows === "function" ? extractAuditItemsFromRows(rows) : [];
+      rawTextForParser = items.map((item) => `${item.code}\t${item.qty}`).join("\n");
+    } else {
+      rawTextForParser = String(e.target.result || "");
+    }
+
+    importedTargets = {};
+    const added = parseImportLines(rawTextForParser);
+    saveInventoryToStorage();
+    updateImportedBadge();
+    updateCounterDisplay();
+    renderCommittedSummary();
+    setScanFeedback("ok", "ok", `Đã tải file "${file.name}" (${added} mã). Chọn SA/BE để quét đối chiếu.`);
+
+    // Đẩy dữ liệu đã parse lên Firebase + phát tín hiệu uploadId để các máy khác hiện toast Làm mới ca
+    if (typeof auditDbRef !== "undefined" && auditDbRef) {
+      const linesList = rawTextForParser
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const [code, qty] = line.split(/[\t,; ]+/);
+          return { code, qty: Number(qty) || 0 };
+        });
+
+      const uploadId = Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+      lastNotifiedUploadId = uploadId;
+      isApplyingRemoteAuditFile = true;
+
+      auditDbRef
+        .set({
+          uploadId,
+          uploadedBy: AUDIT_CLIENT_ID,
+          fileName: file.name,
+          updatedAt: Date.now(),
+          items: linesList
+        })
+        .finally(() => {
+          setTimeout(() => {
+            isApplyingRemoteAuditFile = false;
+          }, 300);
+        });
+    }
+  };
+
+  if (isExcel) {
+    reader.readAsArrayBuffer(file);
+  } else {
     reader.readAsText(file, "utf-8");
-    event.target.value = "";
+  }
+
+  event.target.value = "";
 }
 
 function updateImportedBadge() {
@@ -999,71 +1051,26 @@ function applySharedAuditItems(items, fileName = "Cloud", fromRemote = false) {
   }
 }
 
-function handleAuditFileUpload(event) {
-  const file = event.target.files && event.target.files[0];
-  if (!file) return;
 
-  if (typeof XLSX === "undefined") {
-    alert("Chưa tải được thư viện đọc Excel (SheetJS). Kiểm tra kết nối mạng.");
-    return;
-  }
-
-  const reader = new FileReader();
-  reader.onload = function (e) {
-    try {
-      const data = new Uint8Array(e.target.result);
-      const workbook = XLSX.read(data, { type: "array" });
-      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
-
-      const items = extractAuditItemsFromRows(rows);
-      if (items.length === 0) {
-        alert("Không tìm thấy mã hợp lệ dạng BE-... hoặc SA-... kèm cột TỒN KHO trong file.");
-        return;
-      }
-
-      // Áp dụng ngay cho máy hiện tại
-      applySharedAuditItems(items, file.name, false);
-
-      // Đẩy lên Firebase để mọi client khác tự nhận
-      if (auditDbRef) {
-        isApplyingRemoteAuditFile = true;
-        auditDbRef
-          .set({
-            fileName: file.name,
-            updatedAt: Date.now(),
-            items
-          })
-          .catch((err) => {
-            console.error("Lỗi đẩy file lên Firebase:", err);
-            alert("Đã nạp trên máy này nhưng chưa gửi được lên cloud: " + err.message);
-          })
-          .finally(() => {
-            setTimeout(() => {
-              isApplyingRemoteAuditFile = false;
-            }, 300);
-          });
-      }
-    } catch (err) {
-      console.error("Lỗi đọc file kiểm kê:", err);
-      alert("Không đọc được file. Hãy kiểm tra lại file Excel/CSV.");
-    } finally {
-      event.target.value = "";
-    }
-  };
-
-  reader.readAsArrayBuffer(file);
-}
 
 function initSharedAuditListener() {
   if (!auditDbRef) return;
 
   auditDbRef.on("value", (snapshot) => {
-    if (isApplyingRemoteAuditFile) return;
     const payload = snapshot.val();
     if (!payload || !Array.isArray(payload.items) || payload.items.length === 0) return;
 
-    applySharedAuditItems(payload.items, payload.fileName || "Cloud", true);
+    if (!isApplyingRemoteAuditFile) {
+      applySharedAuditItems(payload.items, payload.fileName || "Cloud", true);
+    }
+
+    const isNewUpload = payload.uploadId && payload.uploadId !== lastNotifiedUploadId;
+    const isFromOtherClient = payload.uploadedBy && payload.uploadedBy !== AUDIT_CLIENT_ID;
+
+    if (isNewUpload && isFromOtherClient) {
+      lastNotifiedUploadId = payload.uploadId;
+      showResetShiftToast(payload.fileName);
+    }
   });
 }
 
