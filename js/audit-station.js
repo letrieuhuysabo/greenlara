@@ -1149,7 +1149,7 @@ function initSharedAuditListener() {
     const isNewUpload = payload.uploadId && payload.uploadId !== lastNotifiedUploadId;
     const isFromOtherClient = payload.uploadedBy && payload.uploadedBy !== AUDIT_CLIENT_ID;
 
-    if (isNewUpload && isFromOtherClient) {
+    if (isNewUpload) {
       markUploadNotified(payload.uploadId);
       showResetShiftToast(payload.fileName);
     }
