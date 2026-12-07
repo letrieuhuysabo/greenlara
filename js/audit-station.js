@@ -156,10 +156,9 @@ function selectAuditBrand(brand) {
 }
 
 function parseImportLines(rawText) {
-    const lines = String(rawText || "").split(/?
-/);
+    const lines = String(rawText || "").split(/\r?\n/);
     let count = 0;
-    const defaultBrand = (selectedAuditBrand === "SA" || selectedAuditBrand === "BE") ? selectedAuditBrand : "BE";
+    const defaultBrand = (selectedAuditBrand === "SA" || selectedAuditBrand === "BE") ? selectedAuditBrand : "";
 
     lines.forEach(line => {
         const trimmed = line.trim();
@@ -184,8 +183,7 @@ function parseImportLines(rawText) {
 
 function openPasteImportModal() {
     const existingLines = Object.entries(importedTargets).map(([k, v]) => `${k}	${v}`);
-    document.getElementById("pasteImportTextarea").value = existingLines.join("
-");
+    document.getElementById("pasteImportTextarea").value = existingLines.join("\n");
     document.getElementById("pasteImportModal").classList.add("open");
 }
 
@@ -741,8 +739,7 @@ function copyInventorySummary() {
         const diffVal = expVal !== "" ? (r.totalPieces - expVal) : "";
         return `${rowsToCopy.length - i}	${r.displayCode || r.sku}	${r.desc}	${expVal}	${boxLblPcs}	${scannedPcs}	${r.totalPieces}	${diffVal}	${r.boxCount}	${r.singlePieces}	${r.time}`;
     });
-    const tsv = [header, ...lines].join("
-");
+    const tsv = [header, ...lines].join("\n");
     navigator.clipboard.writeText(tsv).then(() => {
         alert("Đã copy bảng tổng hợp! Mở Google Sheets hoặc Excel và bấm Ctrl+V để dán.");
     }).catch(() => {
@@ -777,8 +774,7 @@ function exportInventoryCsv() {
             r.time
         ];
     });
-    const csvContent = "﻿" + [header.join(","), ...rows.map(e => e.join(","))].join("
-");
+    const csvContent = "﻿" + [header.join(","), ...rows.map(e => e.join(","))].join("\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -907,3 +903,167 @@ document.addEventListener("click", function() {
         pop.classList.remove("open");
     }
 });
+
+// =========================================================
+// ĐỒNG BỘ FILE KIỂM KÊ QUA FIREBASE REALTIME DATABASE
+// =========================================================
+const firebaseConfig = {
+  apiKey: "AIzaSyDUXGoGLD-H-vVX013cwn8EEkL0Xp4LKRU",
+  authDomain: "greenlara-69bf5.firebaseapp.com",
+  projectId: "greenlara-69bf5",
+  storageBucket: "greenlara-69bf5.firebasestorage.app",
+  messagingSenderId: "998835137206",
+  appId: "1:998835137206:web:297fd6f8671e42462c1417",
+  measurementId: "G-EFB90BRV1M"
+};
+
+let auditDbRef = null;
+let isApplyingRemoteAuditFile = false;
+
+if (typeof firebase !== "undefined") {
+  if (!firebase.apps.length) {
+    firebase.initializeApp(firebaseConfig);
+  }
+  auditDbRef = firebase.database().ref("greenlara_warehouse/shared_audit_file");
+}
+
+function extractAuditItemsFromRows(rows) {
+  let skuColIdx = 0; // Cột A: MÃ SẢN PHẨM
+  let qtyColIdx = 5; // Cột F: TỒN KHO
+  let startRow = 0;
+
+  for (let r = 0; r < Math.min(8, rows.length); r++) {
+    const rowCells = rows[r].map((c) => String(c || "").trim().toUpperCase());
+    const foundSku = rowCells.findIndex((c) => c.includes("MÃ SẢN PHẨM") || c === "SKU" || c === "MÃ SP");
+    const foundQty = rowCells.findIndex((c) => c.includes("TỒN KHO") || c.includes("SỐ LƯỢNG") || c === "SL");
+    if (foundSku !== -1 && foundQty !== -1) {
+      skuColIdx = foundSku;
+      qtyColIdx = foundQty;
+      startRow = r + 1;
+      break;
+    }
+  }
+
+  const skuPattern = /^(BE|SA)-[A-Z0-9]{4,10}$/i;
+  const items = [];
+
+  for (let i = startRow; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row) continue;
+
+    const code = String(row[skuColIdx] || "").trim().toUpperCase();
+    if (!skuPattern.test(code)) continue;
+
+    const rawQty = String(row[qtyColIdx] ?? "0").replace(/,/g, "").trim();
+    const qty = parseInt(rawQty, 10);
+    if (Number.isNaN(qty)) continue;
+
+    items.push({ code, qty });
+  }
+
+  return items;
+}
+
+function applySharedAuditItems(items, fileName = "Cloud", fromRemote = false) {
+  if (!Array.isArray(items) || items.length === 0) return;
+
+  const formattedLines = items.map((item) => `${item.code}\t${item.qty}`).join("\n");
+  const textarea = document.getElementById("pasteImportTextarea");
+  if (textarea) {
+    textarea.value = formattedLines;
+  }
+
+  // Tái sử dụng đúng logic nạp dữ liệu có sẵn trong audit-station.js
+  if (typeof importedTargets === "object" && importedTargets !== null) {
+    Object.keys(importedTargets).forEach((k) => delete importedTargets[k]);
+  }
+  if (typeof parseImportLines === "function") {
+    parseImportLines(formattedLines);
+  }
+  if (typeof renderCommittedSummary === "function") {
+    renderCommittedSummary();
+  }
+  if (typeof updateLiveTargetCompareUI === "function") {
+    updateLiveTargetCompareUI();
+  }
+
+  const badge = document.getElementById("importedSkuCountBadge");
+  if (badge) {
+    badge.textContent = `${items.length} dòng (${fileName})`;
+  }
+
+  if (typeof setScanFeedback === "function") {
+    const prefix = fromRemote ? "Đã nhận dữ liệu mới từ máy tải file" : "Đã tải và phát dữ liệu";
+    setScanFeedback("", "success", `${prefix} (${items.length} mã từ "${fileName}").`);
+  }
+}
+
+function handleAuditFileUpload(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+
+  if (typeof XLSX === "undefined") {
+    alert("Chưa tải được thư viện đọc Excel (SheetJS). Kiểm tra kết nối mạng.");
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = function (e) {
+    try {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, { type: "array" });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
+
+      const items = extractAuditItemsFromRows(rows);
+      if (items.length === 0) {
+        alert("Không tìm thấy mã hợp lệ dạng BE-... hoặc SA-... kèm cột TỒN KHO trong file.");
+        return;
+      }
+
+      // Áp dụng ngay cho máy hiện tại
+      applySharedAuditItems(items, file.name, false);
+
+      // Đẩy lên Firebase để mọi client khác tự nhận
+      if (auditDbRef) {
+        isApplyingRemoteAuditFile = true;
+        auditDbRef
+          .set({
+            fileName: file.name,
+            updatedAt: Date.now(),
+            items
+          })
+          .catch((err) => {
+            console.error("Lỗi đẩy file lên Firebase:", err);
+            alert("Đã nạp trên máy này nhưng chưa gửi được lên cloud: " + err.message);
+          })
+          .finally(() => {
+            setTimeout(() => {
+              isApplyingRemoteAuditFile = false;
+            }, 300);
+          });
+      }
+    } catch (err) {
+      console.error("Lỗi đọc file kiểm kê:", err);
+      alert("Không đọc được file. Hãy kiểm tra lại file Excel/CSV.");
+    } finally {
+      event.target.value = "";
+    }
+  };
+
+  reader.readAsArrayBuffer(file);
+}
+
+function initSharedAuditListener() {
+  if (!auditDbRef) return;
+
+  auditDbRef.on("value", (snapshot) => {
+    if (isApplyingRemoteAuditFile) return;
+    const payload = snapshot.val();
+    if (!payload || !Array.isArray(payload.items) || payload.items.length === 0) return;
+
+    applySharedAuditItems(payload.items, payload.fileName || "Cloud", true);
+  });
+}
+
+window.addEventListener("DOMContentLoaded", initSharedAuditListener);
