@@ -453,6 +453,112 @@ function showShiftRefreshedToast(message = "Đã làm mới ca kiểm kê thành
   }, 2600);
 }
 
+function openResetShiftConfirmModal(onConfirm) {
+  const existing = document.getElementById("auditResetConfirmBackdrop");
+  if (existing) existing.remove();
+
+  const backdrop = document.createElement("div");
+  backdrop.id = "auditResetConfirmBackdrop";
+  backdrop.setAttribute("role", "dialog");
+  backdrop.setAttribute("aria-modal", "true");
+  backdrop.style.cssText = `
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    background: rgba(10, 20, 15, 0.58);
+    backdrop-filter: blur(3px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    animation: auditFadeIn 0.14s ease-out;
+  `;
+
+  const card = document.createElement("div");
+  card.style.cssText = `
+    width: 100%;
+    max-width: 420px;
+    background: #ffffff;
+    color: #13241a;
+    border-radius: 16px;
+    padding: 22px 24px;
+    box-shadow: 0 22px 50px rgba(0, 0, 0, 0.28);
+    border: 1px solid #e2ece6;
+    font-family: inherit;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  `;
+
+  card.innerHTML = `
+    <div style="display:flex;align-items:flex-start;gap:12px;">
+      <div style="
+        width:38px;height:38px;border-radius:10px;flex-shrink:0;
+        background:#fef2f2;color:#dc2626;border:1px solid #fecaca;
+        display:flex;align-items:center;justify-content:center;
+        font-weight:800;font-size:18px;line-height:1;
+      ">!</div>
+      <div style="flex:1;min-width:0;">
+        <div style="font-size:16px;font-weight:700;color:#0f2217;line-height:1.35;">
+          Xác nhận làm mới ca kiểm kê?
+        </div>
+        <div style="font-size:13.5px;color:#4b5e53;line-height:1.5;margin-top:5px;">
+          Toàn bộ <strong>bảng tổng hợp kiểm kê</strong>, <strong>nhãn hộp đã quét</strong> và <strong>lịch sử chống trùng</strong> của ca hiện tại sẽ được xóa để bắt đầu ca mới.
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px;">
+      <button type="button" data-action="cancel" style="
+        padding:9px 16px;border-radius:9px;border:1px solid #d1dbd5;
+        background:#f8faf9;color:#26382e;font-weight:600;font-size:13.5px;
+        cursor:pointer;font-family:inherit;
+      ">Hủy bỏ</button>
+      <button type="button" data-action="confirm" style="
+        padding:9px 18px;border-radius:9px;border:none;
+        background:#15803d;color:#ffffff;font-weight:700;font-size:13.5px;
+        cursor:pointer;font-family:inherit;box-shadow:0 4px 12px rgba(21,128,61,0.25);
+      ">Làm mới ca</button>
+    </div>
+  `;
+
+  backdrop.appendChild(card);
+  document.body.appendChild(backdrop);
+
+  const cancelBtn = card.querySelector('[data-action="cancel"]');
+  const confirmBtn = card.querySelector('[data-action="confirm"]');
+
+  const closeModal = () => {
+    document.removeEventListener("keydown", handleKeyDown);
+    backdrop.remove();
+  };
+
+  const handleConfirm = () => {
+    closeModal();
+    if (typeof onConfirm === "function") {
+      onConfirm();
+    }
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeModal();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      handleConfirm();
+    }
+  };
+
+  cancelBtn.addEventListener("click", closeModal);
+  confirmBtn.addEventListener("click", handleConfirm);
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop) closeModal();
+  });
+  document.addEventListener("keydown", handleKeyDown);
+
+  setTimeout(() => confirmBtn.focus(), 10);
+}
+
 function updateImportedBadge() {
   const badge = document.getElementById("importedSkuCountBadge");
   if (!badge) return;
@@ -953,20 +1059,7 @@ function deleteCommittedRow(rowId) {
     renderCommittedSummary();
 }
 
-function clearAllCommittedData() {
-  const hasAnyData =
-    committedRows.length > 0 ||
-    allSessionUniqueCodes.size > 0 ||
-    preScannedBoxLabels.length > 0;
-
-  // Chỉ hiện hộp thoại xác nhận khi thực sự có dữ liệu đang làm dở
-  if (
-    hasAnyData &&
-    !confirm("Xóa TOÀN BỘ bảng tổng hợp kiểm kê, nhãn hộp đã quét và lịch sử chống trùng để bắt đầu ca mới?")
-  ) {
-    return;
-  }
-
+function executeClearCommittedData() {
   committedRows = [];
   preScannedBoxLabels = [];
   allSessionUniqueCodes.clear();
@@ -975,11 +1068,30 @@ function clearAllCommittedData() {
   renderCommittedSummary();
   clearActiveCounters();
   setScanFeedback("", "info", "Đã làm mới toàn bộ ca kiểm kê.");
-  clearResetShiftToast();
+
+  if (typeof clearResetShiftToast === "function") {
+    clearResetShiftToast();
+  }
 
   if (typeof showShiftRefreshedToast === "function") {
     showShiftRefreshedToast("Ca hiện tại đã được làm mới, sẵn sàng kiểm kê.");
   }
+}
+
+function clearAllCommittedData() {
+  const hasAnyData =
+    committedRows.length > 0 ||
+    allSessionUniqueCodes.size > 0 ||
+    preScannedBoxLabels.length > 0;
+
+  if (!hasAnyData) {
+    executeClearCommittedData();
+    return;
+  }
+
+  openResetShiftConfirmModal(() => {
+    executeClearCommittedData();
+  });
 }
 
 function copyInventorySummary() {
