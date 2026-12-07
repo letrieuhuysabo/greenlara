@@ -250,6 +250,51 @@ function clearResetShiftToast() {
   container.innerHTML = "";
 }
 
+let auditAudioCtx = null;
+
+function playUploadAlertSound() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+
+    if (!auditAudioCtx) {
+      auditAudioCtx = new AudioCtx();
+    }
+
+    if (auditAudioCtx.state === "suspended") {
+      auditAudioCtx.resume();
+    }
+
+    const now = auditAudioCtx.currentTime;
+
+    // Phát 2 nốt nhẹ: 880Hz -> 1174.66Hz (dễ nghe trong kho, không chói)
+    const notes = [
+      { freq: 880, start: now, duration: 0.12, gain: 0.14 },
+      { freq: 1174.66, start: now + 0.13, duration: 0.18, gain: 0.16 }
+    ];
+
+    notes.forEach(({ freq, start, duration, gain }) => {
+      const osc = auditAudioCtx.createOscillator();
+      const gainNode = auditAudioCtx.createGain();
+
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, start);
+
+      gainNode.gain.setValueAtTime(0.0001, start);
+      gainNode.gain.exponentialRampToValueAtTime(gain, start + 0.02);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+      osc.connect(gainNode);
+      gainNode.connect(auditAudioCtx.destination);
+
+      osc.start(start);
+      osc.stop(start + duration + 0.02);
+    });
+  } catch (err) {
+    console.warn("Không thể phát âm thanh thông báo:", err);
+  }
+}
+
 function showResetShiftToast(fileName) {
   const container = ensureAuditToastContainer();
   if (!container) return;
@@ -286,7 +331,7 @@ function showResetShiftToast(fileName) {
     }
     clearResetShiftToast();
   });
-
+  playUploadAlertSound();
   container.appendChild(toast);
 }
 
