@@ -244,34 +244,47 @@ function triggerResetShiftAction() {
   }
 }
 
+function clearResetShiftToast() {
+  const container = document.getElementById("auditToastContainer");
+  if (!container) return;
+  container.innerHTML = "";
+}
+
 function showResetShiftToast(fileName) {
   const container = ensureAuditToastContainer();
+  if (!container) return;
+
+  // Upload nhiều lần: gỡ toàn bộ toast cũ để chỉ hiện toast của file mới nhất
+  container.innerHTML = "";
+
   const toast = document.createElement("div");
-  toast.className = "audit-toast";
+  toast.className = "audit-reset-toast";
+  toast.setAttribute("role", "alert");
+
+  const safeFileName = String(fileName || "file kiểm kê mới")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 
   toast.innerHTML = `
-    <div>
-      <div><b>File mới đã được tải lên</b> (${fileName || "Dữ liệu ca"})</div>
-      <div style="font-size: 12px; color: #c7e8d3; margin-top: 2px;">
-        Vui lòng thực hiện <b>Làm mới ca</b> trước khi tiếp tục kiểm kê.
-      </div>
+    <div class="audit-reset-toast__content">
+      <div class="audit-reset-toast__title">File mới đã được tải lên (${safeFileName})</div>
+      <div class="audit-reset-toast__desc">Bắt buộc thực hiện <strong>Làm mới ca</strong> trước khi tiếp tục kiểm kê.</div>
     </div>
-    <div class="audit-toast-actions">
-      <button type="button" class="audit-toast-btn">Làm mới ca</button>
-      <button type="button" class="audit-toast-close" title="Đóng">✕</button>
+    <div class="audit-reset-toast__actions">
+      <button type="button" class="audit-reset-toast__btn">Làm mới ca</button>
     </div>
   `;
 
-  const actionBtn = toast.querySelector(".audit-toast-btn");
-  const closeBtn = toast.querySelector(".audit-toast-close");
-
+  const actionBtn = toast.querySelector(".audit-reset-toast__btn");
   actionBtn.addEventListener("click", () => {
-    triggerResetShiftAction();
-    toast.remove();
-  });
-
-  closeBtn.addEventListener("click", () => {
-    toast.remove();
+    if (typeof triggerResetShiftAction === "function") {
+      triggerResetShiftAction();
+    } else if (typeof clearAllCommittedData === "function") {
+      clearAllCommittedData();
+    }
+    clearResetShiftToast();
   });
 
   container.appendChild(toast);
@@ -867,6 +880,7 @@ function clearAllCommittedData() {
     renderCommittedSummary();
     clearActiveCounters();
     setScanFeedback("", "info", "Đã làm mới toàn bộ ca kiểm kê.");
+    clearResetShiftToast();
 }
 
 function copyInventorySummary() {
