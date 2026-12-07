@@ -318,22 +318,22 @@ function handleAuditFileUpload(event) {
         });
 
       const uploadId = Date.now() + "_" + Math.random().toString(36).slice(2, 7);
-      markUploadNotified(uploadId);
-      isApplyingRemoteAuditFile = true;
+markUploadNotified(uploadId);
+isApplyingRemoteAuditFile = true;
 
-      auditDbRef
-        .set({
-          uploadId,
-          uploadedBy: AUDIT_CLIENT_ID,
-          fileName: file.name,
-          updatedAt: Date.now(),
-          items: linesList
-        })
-        .finally(() => {
-          setTimeout(() => {
-            isApplyingRemoteAuditFile = false;
-          }, 300);
-        });
+auditDbRef
+  .set({
+    uploadId,
+    uploadedBy: AUDIT_CLIENT_ID,
+    fileName: file.name,
+    updatedAt: Date.now(),
+    items: linesList
+  })
+  .finally(() => {
+    setTimeout(() => {
+      isApplyingRemoteAuditFile = false;
+    }, 300);
+  });
     }
   };
 
@@ -1137,7 +1137,7 @@ function initSharedAuditListener() {
       applySharedAuditItems(payload.items, payload.fileName || "Cloud", true);
     }
 
-    // Lần đầu tiên khi vừa load trang: chỉ ghi nhận uploadId hiện tại, không bật toast cũ
+    // Lần snapshot đầu tiên khi vừa load trang: chỉ ghi nhận uploadId hiện tại, không bật toast cũ
     if (!listenerReady) {
       listenerReady = true;
       if (payload.uploadId) {
@@ -1147,7 +1147,6 @@ function initSharedAuditListener() {
     }
 
     const isNewUpload = payload.uploadId && payload.uploadId !== lastNotifiedUploadId;
-    const isFromOtherClient = payload.uploadedBy && payload.uploadedBy !== AUDIT_CLIENT_ID;
 
     if (isNewUpload) {
       markUploadNotified(payload.uploadId);
