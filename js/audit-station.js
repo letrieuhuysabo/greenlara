@@ -204,6 +204,72 @@ function applyPastedAuditData() {
     setScanFeedback("ok", "ok", `Đã nạp ${added} dòng số liệu kiểm kê. Chọn thương hiệu SA/BE và bắt đầu quét.`);
 }
 
+const AUDIT_CLIENT_ID =
+  sessionStorage.getItem("greenlara_audit_client_id") ||
+  (() => {
+    const id = "client_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+    sessionStorage.setItem("greenlara_audit_client_id", id);
+    return id;
+  })();
+
+let lastNotifiedUploadId = null;
+
+function ensureAuditToastContainer() {
+  let container = document.getElementById("auditToastContainer");
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "auditToastContainer";
+    container.className = "audit-toast-container";
+    container.setAttribute("aria-live", "polite");
+    document.body.appendChild(container);
+  }
+  return container;
+}
+
+function triggerResetShiftAction() {
+  if (typeof clearAllCommittedData === "function") {
+    clearAllCommittedData();
+    return;
+  }
+  const resetBtn = document.querySelector('button[onclick*="clearAllCommittedData"]');
+  if (resetBtn) {
+    resetBtn.click();
+  }
+}
+
+function showResetShiftToast(fileName) {
+  const container = ensureAuditToastContainer();
+  const toast = document.createElement("div");
+  toast.className = "audit-toast";
+
+  toast.innerHTML = `
+    <div>
+      <div><b>File mới đã được tải lên</b> (${fileName || "Dữ liệu ca"})</div>
+      <div style="font-size: 12px; color: #c7e8d3; margin-top: 2px;">
+        Vui lòng thực hiện <b>Làm mới ca</b> trước khi tiếp tục kiểm kê.
+      </div>
+    </div>
+    <div class="audit-toast-actions">
+      <button type="button" class="audit-toast-btn">Làm mới ca</button>
+      <button type="button" class="audit-toast-close" title="Đóng">✕</button>
+    </div>
+  `;
+
+  const actionBtn = toast.querySelector(".audit-toast-btn");
+  const closeBtn = toast.querySelector(".audit-toast-close");
+
+  actionBtn.addEventListener("click", () => {
+    triggerResetShiftAction();
+    toast.remove();
+  });
+
+  closeBtn.addEventListener("click", () => {
+    toast.remove();
+  });
+
+  container.appendChild(toast);
+}
+
 function handleAuditFileUpload(event) {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
