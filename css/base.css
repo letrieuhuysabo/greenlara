@@ -470,3 +470,60 @@ input:focus, select:focus {
     border-color: var(--accent-primary);
     box-shadow: 0 0 0 3px rgba(22, 78, 49, 0.12);
 }
+
+#auditToastContainer {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 380px;
+}
+
+.audit-reset-toast {
+  background: #14261c;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  padding: 14px 16px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: inherit;
+}
+
+.audit-reset-toast__title {
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.audit-reset-toast__desc {
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.audit-reset-toast__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.audit-reset-toast__btn {
+  background: #22c55e;
+  color: #0b1911;
+  border: none;
+  border-radius: 8px;
+  padding: 7px 14px;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.audit-reset-toast__btn:hover {
+  background: #16a34a;
+  color: #ffffff;
+}
