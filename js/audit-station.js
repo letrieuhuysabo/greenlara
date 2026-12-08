@@ -343,12 +343,7 @@ function showResetShiftToast(fileName) {
   container.appendChild(toast);
 }
 
-function normalizeHeaderCell(val) {
-  return String(val || "")
-    .trim()
-    .toUpperCase()
-    .replace(/\s+/g, " ");
-}
+
 
 function isStickerPatchCode(code) {
   const clean = String(code || "").trim().toUpperCase();
@@ -356,9 +351,34 @@ function isStickerPatchCode(code) {
   return /^(BE|SA)-STN[A-Z0-9_-]+$/i.test(clean);
 }
 
+const REQUIRED_48_STICKER_CODES = new Set([
+  "BE-STN1500", "BE-STN8100", "BE-STN6190", "BE-STN2670",
+  "SA-STN1500", "SA-STN8100", "SA-STN6190", "SA-STN2670",
+  "SA-STS1500", "BE-STS1500", "SA-STS8100", "BE-STS8100",
+  "SA-STS6190", "BE-STS6190", "BE-STS2670", "SA-STS2670",
+  "SA-STV1500", "BE-STV1500", "SA-STV8100", "BE-STV8100",
+  "SA-STV6190", "BE-STV6190", "SA-STV2670", "BE-STV2670",
+  "SA-XTS1014", "BE-XTS1014", "SA-XTS8100", "BE-XTS8100",
+  "SA-XTS2670", "BE-XTS2670", "SA-XTS1420", "BE-XTS1420",
+  "SA-XTN1014", "BE-XTN1014", "SA-XTN8100", "BE-XTN8100",
+  "SA-XTN2670", "BE-XTN2670", "SA-XTN1420", "BE-XTN1420",
+  "SA-XTV1014", "BE-XTV1014", "SA-XTV8100", "BE-XTV8100",
+  "SA-XTV2670", "BE-XTV2670", "SA-XTV1420", "BE-XTV1420"
+]);
+
+function normalizeHeaderCell(val) {
+  return String(val || "")
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, " ");
+}
+
 function parseAndValidateStickerRows(rows) {
   if (!Array.isArray(rows) || rows.length < 2) {
-    return { valid: false, reason: "File không có dữ liệu hoặc thiếu dòng tiêu đề." };
+    return {
+      valid: false,
+      reason: "File không có dữ liệu hoặc thiếu dòng tiêu đề."
+    };
   }
 
   // Kiểm tra cột A (index 0) = MÃ SẢN PHẨM và cột F (index 5) = TỒN KHO
@@ -373,12 +393,12 @@ function parseAndValidateStickerRows(rows) {
     };
   }
 
-  const stickerMap = new Map();
+  const matchedMap = new Map();
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i] || [];
-    const rawCode = String(row[0] ?? "").trim().toUpperCase();
-    if (!rawCode || !isStickerPatchCode(rawCode)) continue;
+    const code = String(row[0] ?? "").trim().toUpperCase();
+    if (!code || !REQUIRED_48_STICKER_CODES.has(code)) continue;
 
     const rawQty = row[5];
     const qtyNum =
@@ -389,31 +409,31 @@ function parseAndValidateStickerRows(rows) {
     if (!Number.isFinite(qtyNum) || qtyNum < 0) {
       return {
         valid: false,
-        reason: `Tồn kho tại mã ${rawCode} (dòng ${i + 1}) không hợp lệ.`
+        reason: `Tồn kho tại mã ${code} (dòng ${i + 1}) không hợp lệ.`
       };
     }
 
-    // Nếu trùng mã miếng dán thì báo không hợp lệ để đảm bảo đủ 48 mã riêng biệt
-    if (stickerMap.has(rawCode)) {
+    if (matchedMap.has(code)) {
       return {
         valid: false,
-        reason: `Mã miếng dán ${rawCode} bị trùng lặp (dòng ${i + 1}).`
+        reason: `Mã ${code} bị trùng lặp (dòng ${i + 1}).`
       };
     }
 
-    stickerMap.set(rawCode, qtyNum);
+    matchedMap.set(code, qtyNum);
   }
 
-  if (stickerMap.size !== 48) {
+  if (matchedMap.size !== REQUIRED_48_STICKER_CODES.size) {
+    const missingCount = REQUIRED_48_STICKER_CODES.size - matchedMap.size;
     return {
       valid: false,
-      reason: `Cần đủ 48 mã miếng dán, hiện tìm thấy ${stickerMap.size} mã.`
+      reason: `Thiếu ${missingCount} mã miếng dán (chỉ tìm thấy ${matchedMap.size}/48 mã hợp lệ).`
     };
   }
 
   return {
     valid: true,
-    items: Array.from(stickerMap.entries()).map(([code, qty]) => ({ code, qty }))
+    items: Array.from(matchedMap.entries()).map(([code, qty]) => ({ code, qty }))
   };
 }
 
