@@ -343,6 +343,80 @@ function showResetShiftToast(fileName) {
   container.appendChild(toast);
 }
 
+function normalizeHeaderCell(val) {
+  return String(val || "")
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, " ");
+}
+
+function isStickerPatchCode(code) {
+  const clean = String(code || "").trim().toUpperCase();
+  // Nhận diện nhóm mã miếng dán (vd: BE-STN..., SA-STN...)
+  return /^(BE|SA)-STN[A-Z0-9_-]+$/i.test(clean);
+}
+
+function parseAndValidateStickerRows(rows) {
+  if (!Array.isArray(rows) || rows.length < 2) {
+    return { valid: false, reason: "File không có dữ liệu hoặc thiếu dòng tiêu đề." };
+  }
+
+  // Kiểm tra cột A (index 0) = MÃ SẢN PHẨM và cột F (index 5) = TỒN KHO
+  const headerRow = rows[0] || [];
+  const colAHeader = normalizeHeaderCell(headerRow[0]);
+  const colFHeader = normalizeHeaderCell(headerRow[5]);
+
+  if (!colAHeader.includes("MÃ SẢN PHẨM") || !colFHeader.includes("TỒN KHO")) {
+    return {
+      valid: false,
+      reason: "Cột A phải là MÃ SẢN PHẨM và cột F phải là TỒN KHO."
+    };
+  }
+
+  const stickerMap = new Map();
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i] || [];
+    const rawCode = String(row[0] ?? "").trim().toUpperCase();
+    if (!rawCode || !isStickerPatchCode(rawCode)) continue;
+
+    const rawQty = row[5];
+    const qtyNum =
+      typeof rawQty === "number"
+        ? rawQty
+        : Number(String(rawQty ?? "").replace(/,/g, "").trim());
+
+    if (!Number.isFinite(qtyNum) || qtyNum < 0) {
+      return {
+        valid: false,
+        reason: `Tồn kho tại mã ${rawCode} (dòng ${i + 1}) không hợp lệ.`
+      };
+    }
+
+    // Nếu trùng mã miếng dán thì báo không hợp lệ để đảm bảo đủ 48 mã riêng biệt
+    if (stickerMap.has(rawCode)) {
+      return {
+        valid: false,
+        reason: `Mã miếng dán ${rawCode} bị trùng lặp (dòng ${i + 1}).`
+      };
+    }
+
+    stickerMap.set(rawCode, qtyNum);
+  }
+
+  if (stickerMap.size !== 48) {
+    return {
+      valid: false,
+      reason: `Cần đủ 48 mã miếng dán, hiện tìm thấy ${stickerMap.size} mã.`
+    };
+  }
+
+  return {
+    valid: true,
+    items: Array.from(stickerMap.entries()).map(([code, qty]) => ({ code, qty }))
+  };
+}
+
 function handleAuditFileUpload(event) {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
@@ -351,18 +425,39 @@ function handleAuditFileUpload(event) {
   const reader = new FileReader();
 
   reader.onload = function (e) {
-    let rawTextForParser = "";
+    let rows = [];
 
     if (isExcel && typeof XLSX !== "undefined") {
       const data = new Uint8Array(e.target.result);
       const workbook = XLSX.read(data, { type: "array" });
       const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
-      const items = typeof extractAuditItemsFromRows === "function" ? extractAuditItemsFromRows(rows) : [];
-      rawTextForParser = items.map((item) => `${item.code}\t${item.qty}`).join("\n");
+      rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
     } else {
-      rawTextForParser = String(e.target.result || "");
+      const text = String(e.target.result || "");
+      rows = text
+        .split(/\r?\n/)
+        .filter((line) => line.trim() !== "")
+        .map((line) =>
+          line
+            .split(/\t|;|,(?=(?:[^"]*"[^"]*")*[^"]*$)/)
+            .map((cell) => cell.replace(/^"|"$/g, "").trim())
+        );
     }
+
+    // Kiểm tra cột A = MÃ SẢN PHẨM, cột F = TỒN KHO và đủ 48 mã miếng dán
+    const validation = parseAndValidateStickerRows(rows);
+    if (!validation.valid) {
+      const invalidMsg = `Dữ liệu file không hợp lệ: ${validation.reason}`;
+      if (typeof setScanFeedback === "function") {
+        setScanFeedback("err", "err", invalidMsg);
+      }
+      alert(invalidMsg);
+      return;
+    }
+
+    const rawTextForParser = validation.items
+      .map((item) => `${item.code}\t${item.qty}`)
+      .join("\n");
 
     importedTargets = {};
     const added = parseImportLines(rawTextForParser);
@@ -372,23 +467,23 @@ function handleAuditFileUpload(event) {
     updateImportedBadge();
     updateCounterDisplay();
     renderCommittedSummary();
-    setScanFeedback("ok", "ok", `Đã tải file "${file.name}" (${added} mã). Chọn SA/BE để quét đối chiếu.`);
+    setScanFeedback(
+      "ok",
+      "ok",
+      `Đã tải file "${file.name}" (${added} mã miếng dán). Chọn SA/BE để quét đối chiếu.`
+    );
 
     // Đẩy dữ liệu đã parse lên Firebase + phát tín hiệu uploadId để các máy khác hiện toast Làm mới ca
     if (typeof auditDbRef !== "undefined" && auditDbRef) {
-      const linesList = rawTextForParser
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => {
-          const [code, qty] = line.split(/[\t,; ]+/);
-          return { code, qty: Number(qty) || 0 };
-        });
+      const linesList = validation.items.map((item) => ({
+        code: item.code,
+        qty: Number(item.qty) || 0
+      }));
 
       const uploadId = Date.now() + "_" + Math.random().toString(36).slice(2, 7);
       markUploadNotified(uploadId);
       isApplyingRemoteAuditFile = true;
-      
+
       auditDbRef
         .set({
           uploadId,
