@@ -1859,7 +1859,7 @@ window.addEventListener("DOMContentLoaded", () => {
   checkAndEnforceShiftResetOnLoad();
 });
 
-const DB_LOCKED_MESSAGE = "cơ sở dữ liệu đã bị HuySaBo khóa";
+const DB_LOCKED_MESSAGE = "Cơ sở dữ liệu đã bị HuySaBo khóa";
 
 function isFirebasePermissionDeniedError(err) {
   if (!err) return false;
