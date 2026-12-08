@@ -575,14 +575,18 @@ function handleAuditFileUpload(event) {
         );
     }
 
-    // Kiểm tra cột A = MÃ SẢN PHẨM, cột F = TỒN KHO và đủ 48 mã miếng dán
+    // Kiểm tra cột mã / tồn kho theo tên tiêu đề và đủ 48 mã miếng dán
     const validation = parseAndValidateStickerRows(rows);
     if (!validation.valid) {
       const invalidMsg = `Dữ liệu file không hợp lệ: ${validation.reason}`;
       if (typeof setScanFeedback === "function") {
         setScanFeedback("err", "err", invalidMsg);
       }
-      showInvalidFileToast(validation.reason);
+      if (typeof showInvalidFileToast === "function") {
+        showInvalidFileToast(validation.reason);
+      } else {
+        alert(invalidMsg);
+      }
       return;
     }
 
@@ -604,15 +608,44 @@ function handleAuditFileUpload(event) {
       `Đã tải file "${file.name}" (${added} mã miếng dán). Chọn SA/BE để quét đối chiếu.`
     );
 
-    // Đẩy dữ liệu đã parse lên Firebase + phát tín hiệu uploadId để các máy khác hiện toast Làm mới ca
+    // Đẩy dữ liệu đã parse + mốc thời gian upload lên Firebase
     if (typeof auditDbRef !== "undefined" && auditDbRef) {
       const linesList = validation.items.map((item) => ({
         code: item.code,
         qty: Number(item.qty) || 0
       }));
 
-      const uploadId = Date.now() + "_" + Math.random().toString(36).slice(2, 7);
-      markUploadNotified(uploadId);
+      const uploadTimestamp = Date.now();
+      const uploadId = uploadTimestamp + "_" + Math.random().toString(36).slice(2, 7);
+      const uploadedAtFormatted =
+        typeof formatDateTimeVN === "function"
+          ? formatDateTimeVN(new Date(uploadTimestamp))
+          : new Date(uploadTimestamp).toLocaleString("vi-VN");
+      const currentUploadKey =
+        typeof buildUploadKey === "function"
+          ? buildUploadKey(uploadedAtFormatted, uploadId)
+          : `${uploadedAtFormatted}|${uploadId}`;
+
+      if (typeof latestRemoteUploadInfo !== "undefined") {
+        latestRemoteUploadInfo = {
+          uploadId,
+          fileName: file.name,
+          uploadedAtFormatted,
+          uploadKey: currentUploadKey
+        };
+      }
+
+      try {
+        localStorage.setItem("greenlara_latest_audit_upload_id", uploadId);
+        localStorage.setItem("greenlara_latest_uploaded_at_formatted", uploadedAtFormatted);
+        localStorage.setItem("greenlara_latest_audit_file_name", file.name);
+      } catch (storageErr) {
+        console.warn("Không thể lưu thông tin upload vào localStorage:", storageErr);
+      }
+
+      if (typeof markUploadNotified === "function") {
+        markUploadNotified(uploadId);
+      }
       isApplyingRemoteAuditFile = true;
 
       auditDbRef
@@ -620,12 +653,18 @@ function handleAuditFileUpload(event) {
           uploadId,
           uploadedBy: AUDIT_CLIENT_ID,
           fileName: file.name,
-          updatedAt: Date.now(),
+          updatedAt: uploadTimestamp,
+          uploadedAt: uploadTimestamp,
+          uploadedAtFormatted,
           items: linesList
         })
         .then(() => {
-          markUploadNotified(uploadId);
-          showResetShiftToast(file.name);
+          if (typeof markUploadNotified === "function") {
+            markUploadNotified(uploadId);
+          }
+          if (typeof showResetShiftToast === "function") {
+            showResetShiftToast(file.name, uploadedAtFormatted);
+          }
         })
         .catch((err) => {
           console.error("Lỗi đẩy file lên Firebase:", err);
@@ -646,6 +685,71 @@ function handleAuditFileUpload(event) {
   }
 
   event.target.value = "";
+}
+
+const STORAGE_KEY_LAST_RESET_UPLOAD_TIME = "greenlara_last_reset_upload_time";
+const STORAGE_KEY_LAST_RESET_UPLOAD_KEY = "greenlara_last_reset_upload_key";
+
+let latestRemoteUploadInfo = {
+  uploadId: "",
+  fileName: "",
+  uploadedAtFormatted: "",
+  uploadKey: ""
+};
+
+function formatDateTimeVN(dateObj = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  const day = pad(dateObj.getDate());
+  const month = pad(dateObj.getMonth() + 1);
+  const year = dateObj.getFullYear();
+  const hours = pad(dateObj.getHours());
+  const minutes = pad(dateObj.getMinutes());
+  const seconds = pad(dateObj.getSeconds());
+  return `${day}/${month}/${year} ${hours}:${minutes}:${seconds}`;
+}
+
+function buildUploadKey(uploadedAtFormatted, uploadId) {
+  if (!uploadedAtFormatted && !uploadId) return "";
+  return `${uploadedAtFormatted || ""}|${uploadId || ""}`;
+}
+
+function getLastResetUploadKey() {
+  try {
+    return localStorage.getItem(STORAGE_KEY_LAST_RESET_UPLOAD_KEY) || "";
+  } catch (e) {
+    return "";
+  }
+}
+
+function saveLastResetUploadToStorage(uploadKey, uploadedAtFormatted) {
+  try {
+    if (uploadKey) {
+      localStorage.setItem(STORAGE_KEY_LAST_RESET_UPLOAD_KEY, uploadKey);
+    }
+    if (uploadedAtFormatted) {
+      localStorage.setItem(STORAGE_KEY_LAST_RESET_UPLOAD_TIME, uploadedAtFormatted);
+    }
+  } catch (e) {
+    console.warn("Không thể lưu thời gian reset ca vào localStorage:", e);
+  }
+}
+
+function checkAndEnforceShiftResetOnLoad() {
+  // Chưa có thông tin upload nào trên Firebase thì chưa cần bắt reset
+  if (!latestRemoteUploadInfo.uploadKey) return;
+
+  const lastResetKey = getLastResetUploadKey();
+
+  // Chưa từng reset ca trong localStorage (lần đầu vào trang)
+  // HOẶC lần cuối reset ca không khớp với lần upload mới nhất trên Firebase
+  if (!lastResetKey || lastResetKey !== latestRemoteUploadInfo.uploadKey) {
+    if (typeof showResetShiftToast === "function") {
+      showResetShiftToast(
+        latestRemoteUploadInfo.fileName || "file kiểm kê mới",
+        latestRemoteUploadInfo.uploadedAtFormatted
+      );
+    }
+  }
 }
 
 function showShiftRefreshedToast(message = "Đã làm mới ca kiểm kê thành công.") {
@@ -1092,6 +1196,7 @@ function handleQrScan(rawValue) {
     updateCounterDisplay();
 }
 
+
 function addCurrentScanLog(code, addText, statusType, statusLabel) {
     currentScanLogs.unshift({ code, addText, statusType, statusLabel });
     if (currentScanLogs.length > 150) currentScanLogs.pop();
@@ -1294,6 +1399,42 @@ function executeClearCommittedData() {
   renderCommittedSummary();
   clearActiveCounters();
   setScanFeedback("", "info", "Đã làm mới toàn bộ ca kiểm kê.");
+
+  const currentUploadId =
+    (typeof latestRemoteUploadInfo !== "undefined" && latestRemoteUploadInfo.uploadId) ||
+    localStorage.getItem("greenlara_latest_audit_upload_id") ||
+    "";
+
+  const currentUploadTime =
+    (typeof latestRemoteUploadInfo !== "undefined" && latestRemoteUploadInfo.uploadedAtFormatted) ||
+    localStorage.getItem("greenlara_latest_uploaded_at_formatted") ||
+    "";
+
+  const currentUploadKey =
+    (typeof latestRemoteUploadInfo !== "undefined" && latestRemoteUploadInfo.uploadKey) ||
+    (typeof buildUploadKey === "function"
+      ? buildUploadKey(currentUploadTime, currentUploadId)
+      : currentUploadTime || currentUploadId
+        ? `${currentUploadTime}|${currentUploadId}`
+        : "");
+
+  if (typeof saveLastResetUploadToStorage === "function" && currentUploadKey) {
+    saveLastResetUploadToStorage(currentUploadKey, currentUploadTime);
+  } else {
+    try {
+      if (currentUploadKey) {
+        localStorage.setItem("greenlara_last_reset_upload_key", currentUploadKey);
+      }
+      if (currentUploadTime) {
+        localStorage.setItem("greenlara_last_reset_upload_time", currentUploadTime);
+      }
+      if (currentUploadId) {
+        localStorage.setItem("greenlara_last_reset_upload_id", currentUploadId);
+      }
+    } catch (storageErr) {
+      console.warn("Không thể lưu mốc reset ca vào localStorage:", storageErr);
+    }
+  }
 
   if (typeof clearResetShiftToast === "function") {
     clearResetShiftToast();
@@ -1603,29 +1744,95 @@ function initSharedAuditListener() {
     const payload = snapshot.val();
     if (!payload || !Array.isArray(payload.items) || payload.items.length === 0) return;
 
-    if (!isApplyingRemoteAuditFile) {
-       if (payload.fileName) {
-          importedFileName = payload.fileName;
-          localStorage.setItem("greenlara_audit_file_name", payload.fileName);
+    const remoteId = payload.uploadId ? String(payload.uploadId) : "";
+    const remoteFileName = String(payload.fileName || "file kiểm kê mới");
+    const remoteTimestamp = Number(payload.uploadedAt || payload.updatedAt || 0);
+    const remoteFormatted =
+      payload.uploadedAtFormatted ||
+      (typeof formatDateTimeVN === "function" && remoteTimestamp
+        ? formatDateTimeVN(new Date(remoteTimestamp))
+        : "");
+    const remoteKey =
+      typeof buildUploadKey === "function"
+        ? buildUploadKey(remoteFormatted, remoteId)
+        : remoteFormatted || remoteId
+          ? `${remoteFormatted}|${remoteId}`
+          : "";
+
+    if (remoteId || remoteFormatted) {
+      if (typeof latestRemoteUploadInfo !== "undefined") {
+        latestRemoteUploadInfo = {
+          uploadId: remoteId,
+          fileName: remoteFileName,
+          uploadedAtFormatted: remoteFormatted,
+          uploadKey: remoteKey
+        };
+      }
+
+      try {
+        if (remoteId) {
+          localStorage.setItem("greenlara_latest_audit_upload_id", remoteId);
         }
+        localStorage.setItem("greenlara_latest_audit_file_name", remoteFileName);
+        if (remoteFormatted) {
+          localStorage.setItem("greenlara_latest_uploaded_at_formatted", remoteFormatted);
+        }
+      } catch (storageErr) {
+        console.warn("Không thể lưu thông tin upload từ Firebase:", storageErr);
+      }
+    }
+
+    if (!isApplyingRemoteAuditFile) {
+      if (payload.fileName) {
+        importedFileName = payload.fileName;
+        localStorage.setItem("greenlara_audit_file_name", payload.fileName);
+      }
       applySharedAuditItems(payload.items, payload.fileName || "Cloud", true);
     }
 
+    // Lần đầu nhận snapshot khi mở/tải trang: kiểm tra trạng thái reset ca trong localStorage
     if (!listenerReady) {
       listenerReady = true;
-      if (payload.uploadId) {
-        markUploadNotified(payload.uploadId);
+      if (remoteId && typeof markUploadNotified === "function") {
+        markUploadNotified(remoteId);
+      }
+      if (typeof checkAndEnforceShiftResetOnLoad === "function") {
+        checkAndEnforceShiftResetOnLoad();
       }
       return;
     }
 
-    const isNewUpload = payload.uploadId && payload.uploadId !== lastNotifiedUploadId;
-
+    // Các lần cập nhật realtime tiếp theo khi trang đang mở
+    const isNewUpload = remoteId && remoteId !== lastNotifiedUploadId;
     if (isNewUpload) {
-      markUploadNotified(payload.uploadId);
-      showResetShiftToast(payload.fileName);
+      if (typeof markUploadNotified === "function") {
+        markUploadNotified(remoteId);
+      }
+      if (typeof showResetShiftToast === "function") {
+        showResetShiftToast(remoteFileName, remoteFormatted);
+      }
     }
   });
 }
 
-window.addEventListener("DOMContentLoaded", initSharedAuditListener);
+window.addEventListener("DOMContentLoaded", () => {
+  initSharedAuditListener();
+
+  const cachedId = localStorage.getItem("greenlara_latest_audit_upload_id") || "";
+  const cachedTime = localStorage.getItem("greenlara_latest_uploaded_at_formatted") || "";
+  const cachedFileName =
+    localStorage.getItem("greenlara_latest_audit_file_name") ||
+    localStorage.getItem("greenlara_audit_file_name") ||
+    "file kiểm kê mới";
+
+  if (cachedId || cachedTime) {
+    latestRemoteUploadInfo = {
+      uploadId: cachedId,
+      fileName: cachedFileName,
+      uploadedAtFormatted: cachedTime,
+      uploadKey: buildUploadKey(cachedTime, cachedId)
+    };
+  }
+
+  checkAndEnforceShiftResetOnLoad();
+});
