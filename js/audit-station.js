@@ -1741,79 +1741,100 @@ function applySharedAuditItems(items, fileName = "Cloud", fromRemote = false) {
 function initSharedAuditListener() {
   if (!auditDbRef) return;
 
-  auditDbRef.on("value", (snapshot) => {
-    const payload = snapshot.val();
-    if (!payload || !Array.isArray(payload.items) || payload.items.length === 0) return;
+  auditDbRef.on(
+    "value",
+    (snapshot) => {
+      const payload = snapshot.val();
+      if (!payload || !Array.isArray(payload.items) || payload.items.length === 0) return;
 
-    const remoteId = payload.uploadId ? String(payload.uploadId) : "";
-    const remoteFileName = String(payload.fileName || "file kiểm kê mới");
-    const remoteTimestamp = Number(payload.uploadedAt || payload.updatedAt || 0);
-    const remoteFormatted =
-      payload.uploadedAtFormatted ||
-      (typeof formatDateTimeVN === "function" && remoteTimestamp
-        ? formatDateTimeVN(new Date(remoteTimestamp))
-        : "");
-    const remoteKey =
-      typeof buildUploadKey === "function"
-        ? buildUploadKey(remoteFormatted, remoteId)
-        : remoteFormatted || remoteId
-          ? `${remoteFormatted}|${remoteId}`
-          : "";
+      const remoteId = payload.uploadId ? String(payload.uploadId) : "";
+      const remoteFileName = String(payload.fileName || "file kiểm kê mới");
+      const remoteTimestamp = Number(payload.uploadedAt || payload.updatedAt || 0);
+      const remoteFormatted =
+        payload.uploadedAtFormatted ||
+        (typeof formatDateTimeVN === "function" && remoteTimestamp
+          ? formatDateTimeVN(new Date(remoteTimestamp))
+          : "");
+      const remoteKey =
+        typeof buildUploadKey === "function"
+          ? buildUploadKey(remoteFormatted, remoteId)
+          : remoteFormatted || remoteId
+            ? `${remoteFormatted}|${remoteId}`
+            : "";
 
-    if (remoteId || remoteFormatted) {
-      if (typeof latestRemoteUploadInfo !== "undefined") {
-        latestRemoteUploadInfo = {
-          uploadId: remoteId,
-          fileName: remoteFileName,
-          uploadedAtFormatted: remoteFormatted,
-          uploadKey: remoteKey
-        };
-      }
-
-      try {
-        if (remoteId) {
-          localStorage.setItem("greenlara_latest_audit_upload_id", remoteId);
+      if (remoteId || remoteFormatted) {
+        if (typeof latestRemoteUploadInfo !== "undefined") {
+          latestRemoteUploadInfo = {
+            uploadId: remoteId,
+            fileName: remoteFileName,
+            uploadedAtFormatted: remoteFormatted,
+            uploadKey: remoteKey
+          };
         }
-        localStorage.setItem("greenlara_latest_audit_file_name", remoteFileName);
-        if (remoteFormatted) {
-          localStorage.setItem("greenlara_latest_uploaded_at_formatted", remoteFormatted);
+
+        try {
+          if (remoteId) {
+            localStorage.setItem("greenlara_latest_audit_upload_id", remoteId);
+          }
+          localStorage.setItem("greenlara_latest_audit_file_name", remoteFileName);
+          if (remoteFormatted) {
+            localStorage.setItem("greenlara_latest_uploaded_at_formatted", remoteFormatted);
+          }
+        } catch (storageErr) {
+          console.warn("Không thể lưu thông tin upload từ Firebase:", storageErr);
         }
-      } catch (storageErr) {
-        console.warn("Không thể lưu thông tin upload từ Firebase:", storageErr);
       }
-    }
 
-    if (!isApplyingRemoteAuditFile) {
-      if (payload.fileName) {
-        importedFileName = payload.fileName;
-        localStorage.setItem("greenlara_audit_file_name", payload.fileName);
+      if (!isApplyingRemoteAuditFile) {
+        if (payload.fileName) {
+          importedFileName = payload.fileName;
+          localStorage.setItem("greenlara_audit_file_name", payload.fileName);
+        }
+        applySharedAuditItems(payload.items, payload.fileName || "Cloud", true);
       }
-      applySharedAuditItems(payload.items, payload.fileName || "Cloud", true);
-    }
 
-    // Lần đầu nhận snapshot khi mở/tải trang: kiểm tra trạng thái reset ca trong localStorage
-    if (!listenerReady) {
-      listenerReady = true;
-      if (remoteId && typeof markUploadNotified === "function") {
-        markUploadNotified(remoteId);
+      // Lần đầu nhận snapshot khi mở/tải trang: kiểm tra trạng thái reset ca trong localStorage
+      if (!listenerReady) {
+        listenerReady = true;
+        if (remoteId && typeof markUploadNotified === "function") {
+          markUploadNotified(remoteId);
+        }
+        if (typeof checkAndEnforceShiftResetOnLoad === "function") {
+          checkAndEnforceShiftResetOnLoad();
+        }
+        return;
       }
-      if (typeof checkAndEnforceShiftResetOnLoad === "function") {
-        checkAndEnforceShiftResetOnLoad();
-      }
-      return;
-    }
 
-    // Các lần cập nhật realtime tiếp theo khi trang đang mở
-    const isNewUpload = remoteId && remoteId !== lastNotifiedUploadId;
-    if (isNewUpload) {
-      if (typeof markUploadNotified === "function") {
-        markUploadNotified(remoteId);
+      // Các lần cập nhật realtime tiếp theo khi trang đang mở
+      const isNewUpload = remoteId && remoteId !== lastNotifiedUploadId;
+      if (isNewUpload) {
+        if (typeof markUploadNotified === "function") {
+          markUploadNotified(remoteId);
+        }
+        if (typeof showResetShiftToast === "function") {
+          showResetShiftToast(remoteFileName, remoteFormatted);
+        }
       }
-      if (typeof showResetShiftToast === "function") {
-        showResetShiftToast(remoteFileName, remoteFormatted);
+    },
+    (error) => {
+      console.error("Lỗi lắng nghe dữ liệu từ Firebase:", error);
+      const lockedMsg =
+        typeof DB_LOCKED_MESSAGE !== "undefined"
+          ? DB_LOCKED_MESSAGE
+          : "cơ sở dữ liệu đã bị HuySaBo khóa";
+
+      const isDenied =
+        typeof isFirebasePermissionDeniedError === "function"
+          ? isFirebasePermissionDeniedError(error)
+          : String((error && (error.code || error.message)) || "")
+              .toLowerCase()
+              .includes("permission");
+
+      if (isDenied && typeof showDatabaseLockedOverlay === "function") {
+        showDatabaseLockedOverlay(lockedMsg);
       }
     }
-  });
+  );
 }
 
 window.addEventListener("DOMContentLoaded", () => {
@@ -1837,3 +1858,105 @@ window.addEventListener("DOMContentLoaded", () => {
 
   checkAndEnforceShiftResetOnLoad();
 });
+
+const DB_LOCKED_MESSAGE = "cơ sở dữ liệu đã bị HuySaBo khóa";
+
+function isFirebasePermissionDeniedError(err) {
+  if (!err) return false;
+  const code = String(err.code || "").toLowerCase();
+  const message = String(err.message || "").toLowerCase();
+  return (
+    code.includes("permission") ||
+    message.includes("permission_denied") ||
+    message.includes("permission denied") ||
+    message.includes("client doesn't have permission")
+  );
+}
+
+function showDatabaseLockedOverlay(reasonMessage = DB_LOCKED_MESSAGE) {
+  const overlayId = "greenlaraDbLockedOverlay";
+  let overlay = document.getElementById(overlayId);
+
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = overlayId;
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.style.cssText = `
+      position: fixed;
+      inset: 0;
+      z-index: 999999;
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      font-family: inherit;
+      user-select: none;
+    `;
+
+    const card = document.createElement("div");
+    card.style.cssText = `
+      width: 100%;
+      max-width: 460px;
+      background: #1e1b24;
+      color: #ffffff;
+      border: 1px solid rgba(248, 113, 113, 0.5);
+      border-radius: 16px;
+      padding: 28px 24px;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    `;
+
+    const badge = document.createElement("div");
+    badge.textContent = "HỆ THỐNG TẠM NGƯNG";
+    badge.style.cssText = `
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      border-radius: 999px;
+      padding: 4px 12px;
+      margin-bottom: 14px;
+    `;
+
+    const title = document.createElement("div");
+    title.className = "db-locked-title";
+    title.textContent = reasonMessage;
+    title.style.cssText = `
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.45;
+      color: #ffffff;
+      margin-bottom: 10px;
+    `;
+
+    const subText = document.createElement("div");
+    subText.textContent = "Quyền truy cập cơ sở dữ liệu đã bị từ chối. Vui lòng liên hệ quản trị viên để mở lại.";
+    subText.style.cssText = `
+      font-size: 13px;
+      line-height: 1.5;
+      color: rgba(226, 232, 240, 0.82);
+    `;
+
+    card.appendChild(badge);
+    card.appendChild(title);
+    card.appendChild(subText);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+  } else {
+    const titleEl = overlay.querySelector(".db-locked-title");
+    if (titleEl) {
+      titleEl.textContent = reasonMessage;
+    }
+    overlay.style.display = "flex";
+  }
+
+  // Khóa cuộn trang phía sau
+  document.documentElement.style.overflow = "hidden";
+  document.body.style.overflow = "hidden";
+}
