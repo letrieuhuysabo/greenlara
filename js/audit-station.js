@@ -479,6 +479,75 @@ function parseAndValidateStickerRows(rows) {
   };
 }
 
+function showInvalidFileToast(message) {
+  const container =
+    typeof ensureAuditToastContainer === "function"
+      ? ensureAuditToastContainer()
+      : document.getElementById("auditToastContainer");
+  if (!container) return;
+
+  // Xóa toast báo lỗi file cũ (nếu có) để tránh xếp chồng nhiều lỗi cùng lúc
+  const prevErrorToast = container.querySelector(".audit-file-error-toast");
+  if (prevErrorToast) {
+    prevErrorToast.remove();
+  }
+
+  const toast = document.createElement("div");
+  toast.className = "audit-reset-toast audit-file-error-toast";
+  toast.setAttribute("role", "alert");
+  toast.style.cssText = `
+    background: #2a1215;
+    color: #fff5f5;
+    border: 1px solid rgba(248, 113, 113, 0.55);
+    border-radius: 12px;
+    padding: 14px 16px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    font-family: inherit;
+    max-width: 380px;
+  `;
+
+  const safeMsg = String(message || "Dữ liệu file không hợp lệ.")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+  toast.innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;">
+      <div style="font-weight:700;font-size:14px;line-height:1.35;color:#fca5a5;">
+        File không hợp lệ
+      </div>
+      <div style="font-size:13px;line-height:1.45;color:rgba(255,245,245,0.92);">
+        ${safeMsg}
+      </div>
+    </div>
+    <button type="button" aria-label="Đóng" style="
+      background:rgba(255,255,255,0.08);
+      color:#fecaca;
+      border:1px solid rgba(254,202,202,0.25);
+      border-radius:7px;
+      padding:3px 8px;
+      font-size:12px;
+      font-weight:700;
+      cursor:pointer;
+      line-height:1.3;
+      flex-shrink:0;
+      font-family:inherit;
+    ">✕</button>
+  `;
+
+  const removeToast = () => toast.remove();
+  toast.querySelector("button").addEventListener("click", removeToast);
+
+  container.appendChild(toast);
+
+  setTimeout(removeToast, 4500);
+}
+
 function handleAuditFileUpload(event) {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
@@ -513,7 +582,7 @@ function handleAuditFileUpload(event) {
       if (typeof setScanFeedback === "function") {
         setScanFeedback("err", "err", invalidMsg);
       }
-      alert(invalidMsg);
+      showInvalidFileToast(validation.reason);
       return;
     }
 
