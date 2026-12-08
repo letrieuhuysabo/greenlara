@@ -261,6 +261,7 @@ function clearResetShiftToast() {
 let auditAudioCtx = null;
 
 function playUploadAlertSound() {
+   return;
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
