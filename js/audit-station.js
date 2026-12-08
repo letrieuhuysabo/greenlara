@@ -373,6 +373,51 @@ function normalizeHeaderCell(val) {
     .replace(/\s+/g, " ");
 }
 
+function findColumnIndexesByHeader(rows) {
+  // Tìm trong vài dòng đầu (thường là dòng 1, nhưng hỗ trợ nếu có dòng ghi chú phía trên)
+  const maxScanRows = Math.min(rows.length, 5);
+
+  for (let r = 0; r < maxScanRows; r++) {
+    const row = rows[r] || [];
+    let codeColIndex = -1;
+    let qtyColIndex = -1;
+
+    for (let c = 0; c < row.length; c++) {
+      const h = normalizeHeaderCell(row[c]);
+      if (!h) continue;
+
+      if (
+        codeColIndex === -1 &&
+        (h === "MÃ SẢN PHẨM" ||
+          h === "MÃ SKU" ||
+          h === "SKU" ||
+          h.includes("MÃ SẢN PHẨM") ||
+          h.includes("MÃ HÀNG") ||
+          h.includes("MÃ SKU"))
+      ) {
+        codeColIndex = c;
+      }
+
+      if (
+        qtyColIndex === -1 &&
+        (h === "TỒN KHO" ||
+          h === "TỒN" ||
+          h.includes("TỒN KHO") ||
+          h.includes("SL TỒN") ||
+          h.includes("SỐ LƯỢNG TỒN"))
+      ) {
+        qtyColIndex = c;
+      }
+    }
+
+    if (codeColIndex !== -1 && qtyColIndex !== -1) {
+      return { headerRowIndex: r, codeColIndex, qtyColIndex };
+    }
+  }
+
+  return null;
+}
+
 function parseAndValidateStickerRows(rows) {
   if (!Array.isArray(rows) || rows.length < 2) {
     return {
@@ -381,26 +426,23 @@ function parseAndValidateStickerRows(rows) {
     };
   }
 
-  // Kiểm tra cột A (index 0) = MÃ SẢN PHẨM và cột F (index 5) = TỒN KHO
-  const headerRow = rows[0] || [];
-  const colAHeader = normalizeHeaderCell(headerRow[0]);
-  const colFHeader = normalizeHeaderCell(headerRow[5]);
-
-  if (!colAHeader.includes("MÃ SẢN PHẨM") || !colFHeader.includes("TỒN KHO")) {
+  const colInfo = findColumnIndexesByHeader(rows);
+  if (!colInfo) {
     return {
       valid: false,
-      reason: "Cột A phải là MÃ SẢN PHẨM và cột F phải là TỒN KHO."
+      reason: "Không tìm thấy cột Mã sản phẩm và cột Tồn kho trong tiêu đề file."
     };
   }
 
+  const { headerRowIndex, codeColIndex, qtyColIndex } = colInfo;
   const matchedMap = new Map();
 
-  for (let i = 1; i < rows.length; i++) {
+  for (let i = headerRowIndex + 1; i < rows.length; i++) {
     const row = rows[i] || [];
-    const code = String(row[0] ?? "").trim().toUpperCase();
+    const code = String(row[codeColIndex] ?? "").trim().toUpperCase();
     if (!code || !REQUIRED_48_STICKER_CODES.has(code)) continue;
 
-    const rawQty = row[5];
+    const rawQty = row[qtyColIndex];
     const qtyNum =
       typeof rawQty === "number"
         ? rawQty
