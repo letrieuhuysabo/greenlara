@@ -1,6 +1,283 @@
 /* =====================================================
    3. STATION A: TRẠM IN TEM NHÃN
 ===================================================== */
+// =========================================================
+// MODAL THÔNG BÁO & XÁC NHẬN CHO TRẠM IN TEM NHÃN
+// =========================================================
+function escapePrintModalHtml(str) {
+    return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+function showPrintStationAlertModal(options = {}) {
+    const title = options.title || "Thông báo";
+    const message = options.message || "";
+    const confirmText = options.confirmText || "Đã hiểu";
+    const tone = options.tone || "warn"; // "warn" | "info" | "danger"
+    const focusSelector = options.focusSelector || "";
+
+    const existing = document.getElementById("greenlaraPrintModalBackdrop");
+    if (existing) existing.remove();
+
+    const toneMap = {
+        warn: {
+            badgeBg: "#fef3c7",
+            badgeBorder: "#fde68a",
+            badgeColor: "#b45309",
+            badgeLabel: "CẢNH BÁO DỮ LIỆU",
+            btnBg: "#15803d",
+            btnShadow: "0 4px 12px rgba(21,128,61,0.24)"
+        },
+        danger: {
+            badgeBg: "#fee2e2",
+            badgeBorder: "#fecaca",
+            badgeColor: "#b91c1c",
+            badgeLabel: "LỖI THAO TÁC",
+            btnBg: "#dc2626",
+            btnShadow: "0 4px 12px rgba(220,38,38,0.24)"
+        },
+        info: {
+            badgeBg: "#dcfce7",
+            badgeBorder: "#bbf7d0",
+            badgeColor: "#15803d",
+            badgeLabel: "THÔNG TIN TRẠM IN",
+            btnBg: "#15803d",
+            btnShadow: "0 4px 12px rgba(21,128,61,0.24)"
+        }
+    };
+    const palette = toneMap[tone] || toneMap.warn;
+
+    const backdrop = document.createElement("div");
+    backdrop.id = "greenlaraPrintModalBackdrop";
+    backdrop.setAttribute("role", "dialog");
+    backdrop.setAttribute("aria-modal", "true");
+    backdrop.style.cssText = `
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        background: rgba(10, 20, 15, 0.52);
+        backdrop-filter: blur(3px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        font-family: inherit;
+    `;
+
+    const card = document.createElement("div");
+    card.style.cssText = `
+        width: 100%;
+        max-width: 420px;
+        background: #ffffff;
+        color: #13241a;
+        border-radius: 16px;
+        padding: 20px 22px;
+        border: 1px solid #dce8e1;
+        box-shadow: 0 22px 50px rgba(0, 0, 0, 0.25);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    `;
+
+    card.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="
+                display:inline-block;
+                font-size:11px;
+                font-weight:800;
+                letter-spacing:0.05em;
+                color:${palette.badgeColor};
+                background:${palette.badgeBg};
+                border:1px solid ${palette.badgeBorder};
+                border-radius:999px;
+                padding:3px 10px;
+            ">${palette.badgeLabel}</span>
+        </div>
+        <div style="font-size:16.5px;font-weight:800;color:#0f2217;line-height:1.35;">
+            ${escapePrintModalHtml(title)}
+        </div>
+        <div style="font-size:13.5px;color:#3f5247;line-height:1.55;white-space:pre-line;">
+            ${escapePrintModalHtml(message)}
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;">
+            <button type="button" data-action="ok" style="
+                padding:9px 18px;
+                border-radius:9px;
+                border:none;
+                background:${palette.btnBg};
+                color:#ffffff;
+                font-weight:700;
+                font-size:13.5px;
+                cursor:pointer;
+                font-family:inherit;
+                box-shadow:${palette.btnShadow};
+            ">${escapePrintModalHtml(confirmText)}</button>
+        </div>
+    `;
+
+    backdrop.appendChild(card);
+    document.body.appendChild(backdrop);
+
+    const okBtn = card.querySelector('[data-action="ok"]');
+
+    const cleanupAndClose = () => {
+        document.removeEventListener("keydown", onKeyDown);
+        backdrop.remove();
+        if (focusSelector) {
+            const el = document.querySelector(focusSelector);
+            if (el && typeof el.focus === "function") el.focus();
+        }
+    };
+
+    const onKeyDown = (e) => {
+        if (e.key === "Escape" || e.key === "Enter") {
+            e.preventDefault();
+            cleanupAndClose();
+        }
+    };
+
+    okBtn.addEventListener("click", cleanupAndClose);
+    backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) cleanupAndClose();
+    });
+
+    document.addEventListener("keydown", onKeyDown);
+    setTimeout(() => okBtn.focus(), 10);
+}
+
+function showPrintStationConfirmModal(options = {}) {
+    return new Promise((resolve) => {
+        const title = options.title || "Xác nhận thao tác";
+        const message = options.message || "";
+        const confirmText = options.confirmText || "Vẫn in ngay";
+        const cancelText = options.cancelText || "Chờ tải đủ QR";
+        const tone = options.tone || "warn";
+
+        const existing = document.getElementById("greenlaraPrintModalBackdrop");
+        if (existing) existing.remove();
+
+        const isDanger = tone === "danger";
+        const badgeBg = isDanger ? "#fee2e2" : "#fef3c7";
+        const badgeBorder = isDanger ? "#fecaca" : "#fde68a";
+        const badgeColor = isDanger ? "#b91c1c" : "#b45309";
+        const badgeLabel = isDanger ? "XÁC NHẬN QUAN TRỌNG" : "CẢNH BÁO TRƯỚC KHI IN";
+        const confirmBg = isDanger ? "#dc2626" : "#15803d";
+        const confirmShadow = isDanger
+            ? "0 4px 12px rgba(220,38,38,0.24)"
+            : "0 4px 12px rgba(21,128,61,0.24)";
+
+        const backdrop = document.createElement("div");
+        backdrop.id = "greenlaraPrintModalBackdrop";
+        backdrop.setAttribute("role", "dialog");
+        backdrop.setAttribute("aria-modal", "true");
+        backdrop.style.cssText = `
+            position: fixed;
+            inset: 0;
+            z-index: 99999;
+            background: rgba(10, 20, 15, 0.52);
+            backdrop-filter: blur(3px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            font-family: inherit;
+        `;
+
+        const card = document.createElement("div");
+        card.style.cssText = `
+            width: 100%;
+            max-width: 440px;
+            background: #ffffff;
+            color: #13241a;
+            border-radius: 16px;
+            padding: 20px 22px;
+            border: 1px solid #dce8e1;
+            box-shadow: 0 22px 50px rgba(0, 0, 0, 0.25);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        `;
+
+        card.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span style="
+                    display:inline-block;
+                    font-size:11px;
+                    font-weight:800;
+                    letter-spacing:0.05em;
+                    color:${badgeColor};
+                    background:${badgeBg};
+                    border:1px solid ${badgeBorder};
+                    border-radius:999px;
+                    padding:3px 10px;
+                ">${badgeLabel}</span>
+            </div>
+            <div style="font-size:16.5px;font-weight:800;color:#0f2217;line-height:1.35;">
+                ${escapePrintModalHtml(title)}
+            </div>
+            <div style="font-size:13.5px;color:#3f5247;line-height:1.55;white-space:pre-line;">
+                ${escapePrintModalHtml(message)}
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;">
+                <button type="button" data-action="cancel" style="
+                    padding:9px 15px;
+                    border-radius:9px;
+                    border:1px solid #cbd5e1;
+                    background:#f8fafc;
+                    color:#334155;
+                    font-weight:700;
+                    font-size:13.5px;
+                    cursor:pointer;
+                    font-family:inherit;
+                ">${escapePrintModalHtml(cancelText)}</button>
+                <button type="button" data-action="confirm" style="
+                    padding:9px 18px;
+                    border-radius:9px;
+                    border:none;
+                    background:${confirmBg};
+                    color:#ffffff;
+                    font-weight:700;
+                    font-size:13.5px;
+                    cursor:pointer;
+                    font-family:inherit;
+                    box-shadow:${confirmShadow};
+                ">${escapePrintModalHtml(confirmText)}</button>
+            </div>
+        `;
+
+        backdrop.appendChild(card);
+        document.body.appendChild(backdrop);
+
+        const cancelBtn = card.querySelector('[data-action="cancel"]');
+        const confirmBtn = card.querySelector('[data-action="confirm"]');
+
+        const finish = (result) => {
+            document.removeEventListener("keydown", onKeyDown);
+            backdrop.remove();
+            resolve(result);
+        };
+
+        const onKeyDown = (e) => {
+            if (e.key === "Escape") {
+                e.preventDefault();
+                finish(false);
+            }
+        };
+
+        cancelBtn.addEventListener("click", () => finish(false));
+        confirmBtn.addEventListener("click", () => finish(true));
+        backdrop.addEventListener("click", (e) => {
+            if (e.target === backdrop) finish(false);
+        });
+
+        document.addEventListener("keydown", onKeyDown);
+        setTimeout(() => cancelBtn.focus(), 10);
+    });
+}
+
 let selectedPrintType = "single";
 
 function clearPreviewSheet() {
@@ -370,9 +647,13 @@ function generateLabels() {
 
     const parsed = parseSkuCode(document.getElementById("sharedSku").value);
     if (!parsed.valid) {
-        alert("Vui lòng nhập mã SKU hợp lệ trước khi tạo tem (VD: STS1500).");
         clearPreviewSheet();
-        document.getElementById("sharedSku").focus();
+        showPrintStationAlertModal({
+            title: "Mã SKU chưa hợp lệ",
+            message: "Vui lòng nhập mã SKU hợp lệ trước khi tạo tem (VD: STS1500).",
+            tone: "warn",
+            focusSelector: "#sharedSku"
+        });
         return;
     }
 
@@ -395,8 +676,13 @@ function generateLabels() {
         let boxPackSize = parseInt(document.getElementById("boxPackSize").value) || 50;
 
         if (boxPackSize < 1) {
-            alert("Số lượng miếng trong 1 Box phải lớn hơn 0.");
             clearPreviewSheet();
+            showPrintStationAlertModal({
+                title: "Quy cách Box không hợp lệ",
+                message: "Số lượng miếng trong 1 Box phải lớn hơn 0.",
+                tone: "warn",
+                focusSelector: "#boxPackSize"
+            });
             return;
         }
 
@@ -431,8 +717,13 @@ function generateLabels() {
         const brand = document.getElementById("a6Brand").value;
         const itemQty = parseInt(document.getElementById("a6ItemQty").value);
         if (!itemQty || itemQty < 1) {
-            alert("Vui lòng nhập số lượng miếng (SL) hợp lệ.");
             clearPreviewSheet();
+            showPrintStationAlertModal({
+                title: "Số lượng miếng không hợp lệ",
+                message: "Vui lòng nhập số lượng miếng (SL) hợp lệ.",
+                tone: "warn",
+                focusSelector: "#a6ItemQty"
+            });
             return;
         }
         let copies = parseInt(document.getElementById("a6PrintCopies").value) || 1;
@@ -516,7 +807,7 @@ function fitA6LabelText(card) {
     });
 }
 
-function executePrint() {
+async function executePrint() {
     const sheet = document.getElementById("sheet");
     if (!sheet.querySelector(".label, .a6-label")) {
         generateLabels();
@@ -524,14 +815,16 @@ function executePrint() {
     if (!sheet.querySelector(".label, .a6-label")) return;
 
     if (totalQrCount > 0 && loadedQrCount < totalQrCount) {
-        const proceed = confirm(
-            `Mã QR mới tải được ${loadedQrCount}/${totalQrCount} tem.
-` +
-            `Nếu in ngay có thể bị thiếu mã QR trên một số tem.
-
-` +
-            `Bấm Cancel (Hủy) để chờ tải đủ ${totalQrCount}/${totalQrCount}, hoặc OK để vẫn in.`
-        );
+        const proceed = await showPrintStationConfirmModal({
+            title: "Mã QR chưa tải hoàn tất",
+            message:
+                `Mã QR mới tải được ${loadedQrCount}/${totalQrCount} tem.\n` +
+                `Nếu in ngay có thể bị thiếu mã QR trên một số tem.\n\n` +
+                `Chọn "Chờ tải đủ QR" để đợi thêm hoặc "Vẫn in ngay" để tiếp tục.`,
+            confirmText: "Vẫn in ngay",
+            cancelText: "Chờ tải đủ QR",
+            tone: "warn"
+        });
         if (!proceed) return;
     }
 

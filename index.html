@@ -9,7 +9,6 @@
 <!-- CSS MODULES -->
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/print-station.css">
-    
 <link rel="stylesheet" href="css/audit-station.css">
 
 <!-- DYNAMIC PRINT STYLESHEET (Tự động chuyển đổi khổ in 50x30mm / 152.4x101.6mm) -->
@@ -221,27 +220,38 @@
         <section class="audit-setup-bar">
             <div class="setup-bar-left">
                 <span class="audit-config-title" style="margin-right: 2px;">Dữ liệu ca:</span>
-                <button type="button" class="mini-btn" onclick="document.getElementById('auditFileInput').click()">
+                <button type="button" class="mini-btn" onclick="openUploadAuditModal()">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     Tải File
                 </button>
-    <input type="file" id="auditFileInput" accept=".xlsx,.xls,.csv,.txt,.tsv" style="display: none;" onchange="handleAuditFileUpload(event)">
-                <button type="button" class="mini-btn" onclick="openPasteImportModal()">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                    Dán Số Liệu
+                <input type="file" id="auditFileInput" accept=".xlsx,.xls,.csv,.txt,.tsv" style="display: none;" onchange="handleAuditFileUpload(event)">
+                <button type="button" class="mini-btn" onclick="openViewAuditDataModal()">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    Xem Số Liệu
                 </button>
-                <input type="file" id="auditFileInput" accept=".csv,.txt,.tsv" style="display: none;" onchange="handleAuditFileUpload(event)">
-                <span id="importedSkuCountBadge" class="version-pill num-tabular">0 dòng file</span>
+                <span id="importedSkuCountBadge" class="version-pill num-tabular">0 dòng • Chưa cập nhật</span>
 
                 <div class="setup-divider"></div>
 
                 <!-- Popover danh sách Nhãn Hộp đã quét trước -->
+                <!-- Popover danh sách Nhãn Hộp đã quét trước -->
                 <div class="prebox-popover-wrap">
-                    <button type="button" class="mini-btn" onclick="togglePreBoxPopover(event)">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-                        <span>Nhãn Hộp (<span id="preBoxBrandFilterLbl">ALL</span>):</span>
-                        <b id="boxBatchTotalBadge" class="num-tabular" style="color: var(--accent-primary);">0 hộp • 0 miếng</b>
-                    </button>
+                    <div style="display: inline-flex; align-items: center; gap: 4px;">
+                        <button type="button" class="mini-btn" onclick="togglePreBoxPopover(event)">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                            <span>Nhãn Hộp (<span id="preBoxBrandFilterLbl">ALL</span>):</span>
+                            <b id="boxBatchTotalBadge" class="num-tabular" style="color: var(--accent-primary);">0 hộp • 0 miếng</b>
+                        </button>
+                        <button
+                            type="button"
+                            class="mini-btn"
+                            title="Xóa hết dữ liệu Nhãn Hộp"
+                            onclick="clearAllPreBoxLabels(event)"
+                            style="padding: 0 8px; color: #dc2626; border-color: #fecaca; background: #fef2f2;"
+                        >
+                            ✕ Xóa Hộp
+                        </button>
+                    </div>
                     <div id="preBoxPopover" class="prebox-popover" onclick="event.stopPropagation()">
                         <div class="box-batch-header">
                             <span class="audit-config-title">Danh sách Nhãn Hộp đã quét QR</span>
@@ -459,21 +469,111 @@
 
 </div>
 
-<!-- MODAL DÁN SỐ LIỆU KIỂM KÊ TỪ EXCEL / SHEETS -->
-<div id="pasteImportModal" class="modal-backdrop" onclick="if(event.target===this) closePasteImportModal()">
-    <div class="modal-card">
+<!-- MODAL XEM SỐ LIỆU KIỂM KÊ (CHỈ XEM, 2 CỘT SKU & SỐ LƯỢNG + TÌM KIẾM) -->
+<div id="viewAuditDataModal" class="modal-backdrop" onclick="if(event.target===this) closeViewAuditDataModal()">
+    <div class="modal-card" style="max-width: 540px; width: 100%; display: flex; flex-direction: column; max-height: 85vh;">
         <div class="panel-header" style="margin-bottom: 12px; padding-bottom: 10px;">
-            <h3 class="panel-title">Nhập / Dán Số Liệu Kiểm Kê Trước</h3>
-            <button type="button" class="icon-del-btn" onclick="closePasteImportModal()" title="Đóng">✕</button>
+            <div>
+                <h3 class="panel-title">Xem Số Liệu Kiểm Kê</h3>
+                <div id="viewAuditDataMeta" class="num-tabular" style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">0 mã SKU</div>
+            </div>
+            <button type="button" class="icon-del-btn" onclick="closeViewAuditDataModal()" title="Đóng">✕</button>
         </div>
-        <p style="margin: 0 0 10px 0; font-size: 12.5px; color: var(--text-secondary);">
-            Hỗ trợ định dạng mỗi dòng gồm <b>Mã</b> và <b>Số lượng</b> (cách nhau bởi dấu tab, dấu phẩy hoặc dấu cách).<br>
-            Ví dụ: <span class="mono">BE-STN1500&nbsp;&nbsp;10</span> hoặc <span class="mono">SA-STS1500, 50</span> hoặc <span class="mono">STN1500&nbsp;&nbsp;10</span> (tự áp cho thương hiệu đang chọn).
-        </p>
-        <textarea id="pasteImportTextarea" class="modal-textarea" placeholder="BE-STN1500&#9;10&#10;BE-STS1500&#9;25&#10;SA-STN1500&#9;15"></textarea>
-        <div class="btn-group" style="margin-top: 14px;">
-            <button type="button" class="btn btn-soft" onclick="closePasteImportModal()">Hủy</button>
-            <button type="button" class="btn btn-accent" onclick="applyPastedAuditData()">Lưu Số Liệu Vào Ca</button>
+
+        <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 12px;">
+            <input
+                type="text"
+                id="viewAuditSkuSearchInput"
+                class="mono"
+                placeholder="Tìm mã SKU (VD: STN1500, BE-STS1500)..."
+                autocomplete="off"
+                oninput="renderViewAuditDataRows()"
+                onkeydown="if(event.key==='Enter'){ event.preventDefault(); submitViewAuditSkuSearch(); }"
+                style="flex: 1; height: 38px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--border-color, #cbd5e1); font-size: 13px; font-weight: 600;"
+            >
+            <button type="button" class="btn btn-primary" style="height: 38px; padding: 0 14px; font-size: 13px; white-space: nowrap;" onclick="submitViewAuditSkuSearch()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                Tìm kiếm
+            </button>
+            <button type="button" class="btn btn-soft" style="height: 38px; padding: 0 12px; font-size: 12.5px; white-space: nowrap;" onclick="resetViewAuditSkuSearch()" title="Xóa tìm kiếm">
+                Xóa lọc
+            </button>
+        </div>
+
+        <div class="table-wrap" style="flex: 1; min-height: 220px; max-height: 420px; overflow-y: auto; border: 1px solid var(--border-color, #e2e8f0); border-radius: 10px;">
+            <table class="data-table" style="width: 100%; border-collapse: collapse;">
+                <thead style="position: sticky; top: 0; z-index: 2; background: var(--panel-bg, #f8fafc);">
+                    <tr>
+                        <th style="text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border-color, #e2e8f0);">SKU</th>
+                        <th style="text-align: right; padding: 10px 14px; border-bottom: 1px solid var(--border-color, #e2e8f0); width: 130px;">Số lượng</th>
+                    </tr>
+                </thead>
+                <tbody id="viewAuditDataTableBody">
+                    <tr>
+                        <td colspan="2" style="text-align: center; color: var(--text-muted); padding: 28px;">Chưa có số liệu kiểm kê.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="btn-group" style="margin-top: 14px; justify-content: flex-end;">
+            <button type="button" class="btn btn-soft" onclick="closeViewAuditDataModal()">Đóng</button>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL TẢI FILE KIỂM KÊ & TÙY CHỌN XÓA DỮ LIỆU HỘP -->
+<div id="uploadAuditModal" class="modal-backdrop" onclick="if(event.target===this) closeUploadAuditModal()">
+    <div class="modal-card" style="max-width: 460px; width: 100%; display: flex; flex-direction: column; gap: 14px;">
+        <div class="panel-header" style="margin-bottom: 4px; padding-bottom: 10px;">
+            <div>
+                <h3 class="panel-title">Tải File Dữ Liệu Kiểm Kê</h3>
+                <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Hỗ trợ file .xlsx, .xls, .csv, .txt, .tsv</div>
+            </div>
+            <button type="button" class="icon-del-btn" onclick="closeUploadAuditModal()" title="Đóng">✕</button>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+            <button type="button" class="btn btn-primary" style="height: 40px; font-size: 13.5px; justify-content: center;" onclick="triggerAuditFilePicker()">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                Chọn File Để Tải Lên
+            </button>
+            <input type="file" id="auditFileInput" accept=".xlsx,.xls,.csv,.txt,.tsv" style="display: none;" onchange="handleAuditFileUpload(event)">
+            <div id="uploadAuditSelectedFileName" class="mono" style="font-size: 12px; color: var(--text-muted); min-height: 18px;">
+                Chưa chọn file nào.
+            </div>
+        </div>
+
+        <label style="
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            padding: 11px 12px;
+            border-radius: 10px;
+            border: 1px solid var(--border-color, #e2e8f0);
+            background: var(--panel-bg, #f8fafc);
+            cursor: pointer;
+            font-size: 13px;
+            line-height: 1.45;
+        ">
+            <input
+                type="checkbox"
+                id="deleteBoxDataAfterUploadCheckbox"
+                style="margin-top: 2px; width: 16px; height: 16px; cursor: pointer;"
+            >
+            <span>
+                <strong>Xóa dữ liệu box lớn (Nhãn Hộp)</strong><br>
+                <span style="font-size: 12px; color: var(--text-muted);">Mặc định không xóa. Nếu chọn, chỉ xóa sau khi tải file thành công.</span>
+            </span>
+        </label>
+
+        <div id="uploadAuditModalStatus" style="font-size: 12.5px; color: var(--text-muted); min-height: 18px;"></div>
+
+        <div class="btn-group" style="margin-top: 4px; justify-content: flex-end; gap: 8px;">
+            <button type="button" class="btn btn-soft" onclick="closeUploadAuditModal()">Hủy</button>
+            <button type="button" id="confirmUploadAuditBtn" class="btn btn-accent" onclick="confirmAndSubmitAuditFile()" disabled>
+                Xác nhận tải lên
+            </button>
         </div>
     </div>
 </div>
