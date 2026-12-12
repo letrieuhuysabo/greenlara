@@ -54,7 +54,7 @@ function speakAuditAlert(text, options = {}) {
       utterance.voice = vietnameseVoice;
     }
 
-    window.speechSynthesis.speak(utterance);
+    // window.speechSynthesis.speak(utterance);
   } catch (err) {
     console.warn("Không thể phát giọng nói cảnh báo:", err);
   }
